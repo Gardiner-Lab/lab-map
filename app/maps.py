@@ -156,12 +156,20 @@ def get(person: Person, map_id: str) -> dict:
         places = conn.execute('SELECT * FROM places WHERE map_id = ? ORDER BY name COLLATE NOCASE', (map_id,)).fetchall()
         inside = _inside_maps(conn, [p['id'] for p in places])
         out = map_dict(person, row, [place_dict(p, inside=inside.get(p['id'])) for p in places])
-        # A map of an inside says what it is the inside of, so the page can offer the way back out.
-        if row['inside_of']:
-            up = conn.execute('SELECT p.id, p.name, p.map_id, m.name AS map_name FROM places p '
-                              'JOIN maps m ON m.id = p.map_id WHERE p.id = ?', (row['inside_of'],)).fetchone()
-            out['inside_of_place'] = ({'id': up['id'], 'name': up['name'], 'map_id': up['map_id'],
-                                       'map_name': up['map_name']} if up else None)
+        # A map of an inside says the whole way back out: the freezer it is in, the floor that is on.
+        # Outermost first, so the page can write "Second floor › -80 freezer 1 › Towers › Tower 3".
+        trail = []
+        at = row['inside_of']
+        while at and len(trail) < 12:
+            up = conn.execute('SELECT p.id, p.name, p.map_id, m.name AS map_name, m.inside_of FROM places p '
+                              'JOIN maps m ON m.id = p.map_id WHERE p.id = ?', (at,)).fetchone()
+            if up is None:
+                break
+            trail.append({'id': up['id'], 'name': up['name'], 'map_id': up['map_id'], 'map_name': up['map_name']})
+            at = up['inside_of']
+        trail.reverse()
+        out['trail'] = trail
+        out['inside_of_place'] = trail[-1] if trail else None
     return out
 
 
@@ -231,6 +239,61 @@ def create_inside(person: Person, place_id: str, name: str, data: bytes, filenam
                      (map_id, parent['lab_id'], name, img.width, img.height,
                       _text(os.path.basename(filename or ''), 200), json.dumps(suggestions), place_id,
                       person.username))
+    return get(person, map_id)
+
+
+MAX_CELLS = 200
+
+
+def grid_labels(rows: int, cols: int, style: str, prefix: str) -> List[str]:
+    """What each cell is called: "Box 1, 2, 3…" down a tower, or "A1, A2…" across a box's grid."""
+    if style == 'grid':
+        return [f'{chr(ord("A") + r)}{c + 1}' for r in range(rows) for c in range(cols)]
+    return [f'{prefix} {n + 1}'.strip() for n in range(rows * cols)]
+
+
+def create_inside_grid(person: Person, place_id: str, data: dict) -> dict:
+    """
+    The inside of something divided up, without a picture of it: a tower is ten boxes stacked, a unit
+    is five shelves. The drawing is made here and each cell marked as a place, so a lab does not need
+    to photograph every tower to say what is in it.
+    """
+    rows = int(data.get('rows') or 0)
+    cols = int(data.get('cols') or 1)
+    if not 1 <= rows <= 50 or not 1 <= cols <= 26:
+        raise ValueError('Rows must be 1 to 50 and columns 1 to 26')
+    if rows * cols > MAX_CELLS:
+        raise ValueError(f'That is more than {MAX_CELLS} in one go')
+    kind = _text(data.get('kind'), 20) or 'box'
+    if kind not in KINDS:
+        raise ValueError(f'Kind must be one of {", ".join(KINDS)}')
+    style = 'grid' if data.get('style') == 'grid' else 'numbers'
+    prefix = _text(data.get('prefix'), 40) or KINDS[kind].split(' or ')[0]
+
+    with db.connect() as conn:
+        place = _place_row(conn, place_id)
+        parent = _editable(person, conn, place['map_id'])
+        if place['kind'] not in STORAGE:
+            raise ValueError('Only somewhere that holds things can have a map of its inside')
+        if _inside_maps(conn, [place_id]).get(place_id):
+            raise ValueError(f'“{place["name"]}” already has a map of its inside')
+
+    labels = grid_labels(rows, cols, style, prefix)
+    img = plans.grid(rows, cols, labels, place['name'])
+    shapes = plans.grid_shapes(rows, cols, img.width, img.height)
+    name = _text(data.get('name'), 120) or INSIDE_NAMES.get(place['kind'], 'Inside')
+    map_id = plans.new_id()
+    with db.connect() as conn:
+        _save(conn, img, map_id)
+        conn.execute('INSERT INTO maps (id, lab_id, name, width, height, source_name, suggestions, '
+                     'inside_of, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                     (map_id, parent['lab_id'], name, img.width, img.height, '', '[]', place_id,
+                      person.username))
+        for label, shape in zip(labels, shapes):
+            conn.execute('INSERT INTO places (id, map_id, kind, name, room, shape, created_by, updated_by) '
+                         'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                         (plans.new_id(), map_id, kind, label, place['name'], json.dumps(shape),
+                          person.username, person.username))
     return get(person, map_id)
 
 

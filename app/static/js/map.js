@@ -264,9 +264,11 @@ function drawList() {
     if (!rooms.has(room)) rooms.set(room, []);
     rooms.get(room).push(p);
   }
-  for (const room of [...rooms.keys()].sort((a, b) => a.localeCompare(b))) {
+  // Numbers in a name count as numbers, so a tower's boxes read 1, 2, … 10, not 1, 10, 2.
+  const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+  for (const room of [...rooms.keys()].sort(byName)) {
     list.append(el('li', { class: 'group' }, room));
-    for (const p of rooms.get(room)) {
+    for (const p of rooms.get(room).sort((a, b) => byName(a.name, b.name))) {
       list.append(el('li', {
         class: state.selected && state.selected.id === p.id ? 'on' : '', style: `--c:${colour(p.kind)}`,
         onclick: () => select(p, true),
@@ -352,15 +354,23 @@ function drawMapChoice() {
 /** The way back out of a map of an inside: to the floor plan, and to the place itself. */
 function drawCrumb() {
   const crumb = $('crumb');
-  const up = state.map && state.map.inside_of_place;
-  crumb.hidden = !up;
-  if (!up) return;
-  put(crumb,
-    el('button', { class: 'link', title: `Back to ${up.map_name}`, onclick: () => openMap(up.map_id) }, up.map_name),
-    el('span', { class: 'sep' }, '›'),
-    el('button', { class: 'link', title: `Back to ${up.name} on ${up.map_name}`, onclick: () => openMap(up.map_id, up.id) }, up.name),
-    el('span', { class: 'sep' }, '›'),
-    el('span', { class: 'here' }, state.map.name));
+  const trail = (state.map && state.map.trail) || [];
+  crumb.hidden = !trail.length;
+  if (!trail.length) return;
+  const parts = [];
+  trail.forEach((step, i) => {
+    // The floor plan at the top is named once; below it each step is the place you went into.
+    if (i === 0) {
+      parts.push(el('button', { class: 'link', title: `Back to ${step.map_name}`, onclick: () => openMap(step.map_id) }, step.map_name));
+      parts.push(el('span', { class: 'sep' }, '›'));
+    }
+    parts.push(el('button', {
+      class: 'link', title: `Back to ${step.name}`, onclick: () => openMap(step.map_id, step.id),
+    }, step.name));
+    parts.push(el('span', { class: 'sep' }, '›'));
+  });
+  parts.push(el('span', { class: 'here' }, state.map.name));
+  put(crumb, ...parts);
 }
 
 async function openMap(id, placeId) {
@@ -789,11 +799,40 @@ function uploadField() {
 function insideDialog(place) {
   const d = $('dialog');
   const shelves = place.kind === 'cabinet' || place.kind === 'shelf';
+  // A tower is boxes stacked and a unit is shelves: those need no photograph, just dividing up.
+  const divides = place.kind === 'rack' || shelves;
   const f = {
     name: el('input', { maxlength: 120, placeholder: shelves ? 'e.g. Shelves' : 'e.g. Towers' }),
     file: uploadField(),
     page: el('input', { type: 'number', min: 1, value: 1, style: 'width:6rem' }),
+    rows: el('input', { type: 'number', min: 1, max: 50, value: place.kind === 'rack' ? 10 : 5, style: 'width:5rem' }),
+    cols: el('input', { type: 'number', min: 1, max: 26, value: 1, style: 'width:5rem' }),
+    prefix: el('input', { maxlength: 40, value: place.kind === 'rack' ? 'Box' : 'Shelf', style: 'width:8rem' }),
   };
+  // Which way this one is being made: a picture of it, or a grid drawn here.
+  let how = divides ? 'grid' : 'picture';
+  f.file.required = how === 'picture';
+  const pick = (value) => el('label', { class: 'choice' },
+    el('input', {
+      type: 'radio', name: 'how', value, checked: how === value,
+      onchange: () => {
+        how = value;
+        byPicture.hidden = how !== 'picture';
+        byGrid.hidden = how !== 'grid';
+        // A hidden field the browser insists on would stop the form being sent.
+        f.file.required = how === 'picture';
+      },
+    }),
+    el('span', {}, value === 'picture' ? 'A picture or PDF of it' : (shelves ? 'Divide it into shelves' : 'Divide it into boxes')));
+  const byGrid = el('div', { hidden: how !== 'grid' },
+    el('div', { class: 'row' },
+      el('label', { class: 'field' }, el('span', {}, shelves ? 'Shelves' : 'Boxes'), f.rows),
+      el('label', { class: 'field' }, el('span', {}, 'Columns'), f.cols),
+      el('label', { class: 'field' }, el('span', {}, 'Called'), f.prefix)),
+    el('small', { class: 'muted' }, 'Numbered from the top. Each one holds stocks, and can be divided again.'));
+  const byPicture = el('div', { hidden: how !== 'picture' },
+    el('label', { class: 'field' }, el('span', {}, 'Picture or PDF'), f.file),
+    el('label', { class: 'field' }, el('span', {}, 'Page of the PDF'), f.page));
   const error = el('div', { class: 'error', hidden: true });
   const busy = el('div', { class: 'busy-note', hidden: true }, el('span', { class: 'spinner' }), 'Reading the picture…');
   const submit = el('button', { type: 'submit', class: 'tt-btn primary' }, 'Upload');
@@ -806,6 +845,16 @@ function insideDialog(place) {
       form.append('file', f.file.files[0]);
       busy.hidden = false; error.hidden = true; submit.disabled = true;
       try {
+        if (how === 'grid') {
+          const { map } = await api(`/places/${place.id}/inside/grid`, 'POST', {
+            name: f.name.value, rows: Number(f.rows.value), cols: Number(f.cols.value),
+            kind: shelves ? 'shelf' : 'box', prefix: f.prefix.value,
+          });
+          d.close();
+          await openMap(map.id);
+          toast(`${map.places.length} ${shelves ? 'shelves' : 'boxes'} in ${place.name}`, 'success');
+          return;
+        }
         const { map } = await api(`/places/${place.id}/inside`, 'POST', form);
         d.close();
         await openMap(map.id);
@@ -817,13 +866,14 @@ function insideDialog(place) {
     },
   },
   el('h2', {}, `Inside ${place.name}`),
-  el('p', { class: 'muted' }, shelves
-    ? 'A photograph or drawing of the unit with its shelves. Upload it, then draw a box round each shelf and name it; a shelf holds stocks like anywhere else.'
+  el('p', { class: 'muted' }, divides
+    ? 'Divide it up and the drawing is made here, each one named and ready to hold stocks. Or upload a photograph of it and draw them on yourself.'
     : 'A photograph or drawing of the freezer with its door open, or the rack plan from its maker. Upload it, then draw a box round each tower or rack and name it; a rack holds stocks like anywhere else.'),
   el('label', { class: 'field' }, el('span', {}, 'Name'), f.name,
     el('small', {}, 'What to call this view. Left empty, “' + (shelves ? 'Shelves' : 'Inside') + '”.')),
-  el('label', { class: 'field' }, el('span', {}, 'Picture or PDF'), f.file),
-  el('label', { class: 'field' }, el('span', {}, 'Page of the PDF'), f.page),
+  divides ? el('div', { class: 'choices' }, pick('grid'), pick('picture')) : null,
+  divides ? byGrid : null,
+  byPicture,
   busy, error,
   el('div', { class: 'foot' },
     el('button', { type: 'button', class: 'tt-btn', onclick: () => d.close() }, 'Cancel'), submit)));

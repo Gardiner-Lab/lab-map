@@ -208,6 +208,44 @@ def read(data: bytes, filename: str, page_number: int = 0) -> Tuple[Image.Image,
     return from_image(data)
 
 
+def grid(rows: int, cols: int, labels: List[str], title: str = '') -> Image.Image:
+    """
+    A drawing of a thing divided up, for when there is no photograph of it: a tower of boxes, a unit
+    of shelves. Cells are drawn in the order the labels come, left to right and top to bottom, and the
+    places marked on it line up with them exactly (maps.grid_shapes).
+    """
+    from PIL import ImageDraw
+    cell_w, cell_h = 200, 120
+    pad, head = 30, 54 if title else 30
+    width = pad * 2 + cols * cell_w
+    height = head + pad + rows * cell_h
+    img = Image.new('RGB', (width, height), 'white')
+    draw = ImageDraw.Draw(img)
+    if title:
+        draw.text((pad, 20), title, fill='black')
+    draw.rectangle([pad - 6, head - 6, width - pad + 6, head + rows * cell_h + 6], outline='black', width=5)
+    for r in range(rows):
+        for c in range(cols):
+            x0, y0 = pad + c * cell_w, head + r * cell_h
+            draw.rectangle([x0, y0, x0 + cell_w, y0 + cell_h], outline='#333333', width=2)
+            n = r * cols + c
+            if n < len(labels):
+                draw.text((x0 + 14, y0 + cell_h // 2 - 6), labels[n], fill='black')
+    return img
+
+
+def grid_shapes(rows: int, cols: int, width: int, height: int) -> List[dict]:
+    """Where each cell of grid() is, as fractions of the drawing: the shape of each place on it."""
+    cell_w, cell_h = 200, 120
+    pad, head = 30, height - 30 - rows * cell_h
+    out = []
+    for r in range(rows):
+        for c in range(cols):
+            out.append({'rect': [round((pad + c * cell_w) / width, 5), round((head + r * cell_h) / height, 5),
+                                 round(cell_w / width, 5), round(cell_h / height, 5)]})
+    return out
+
+
 def png(img: Image.Image) -> bytes:
     buf = io.BytesIO()
     img.save(buf, 'PNG', optimize=False, compress_level=6)

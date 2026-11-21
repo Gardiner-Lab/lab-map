@@ -219,3 +219,42 @@ def test_deleting_a_floor_plan_takes_its_insides_with_it(client, plan_pdf):
     inside = _inside(client.as_user('ann'), freezer['id']).json['map']
     assert client.as_user('ann').delete(f"/api/maps/{outer['id']}").status_code == 200
     assert client.as_user('ann').get(f"/api/maps/{inside['id']}").status_code == 404
+
+
+def test_a_tower_is_divided_into_boxes_without_a_picture(client, plan_pdf):
+    """No one photographs the inside of a tower: it is ten boxes, so the map draws them itself."""
+    outer, freezer = _a_freezer(client, plan_pdf)
+    towers = _inside(client.as_user('ann'), freezer['id'], title='Towers').json['map']
+    tower = client.as_user('ann').post(f"/api/maps/{towers['id']}/places", json={
+        'name': 'Tower 3', 'kind': 'rack', 'shape': {'rect': [.5, .1, .2, .8]}}).json['place']
+
+    res = client.as_user('ann').post(f"/api/places/{tower['id']}/inside/grid",
+                                     json={'name': 'Boxes', 'rows': 10, 'cols': 1, 'kind': 'box', 'prefix': 'Box'})
+    assert res.status_code == 201, res.json
+    boxes = res.json['map']
+    assert boxes['name'] == 'Boxes' and boxes['inside_of'] == tower['id']
+    named = sorted((p['name'] for p in boxes['places']), key=lambda n: int(n.split()[1]))
+    assert named == [f'Box {n}' for n in range(1, 11)]
+    assert all(p['kind'] == 'box' and p['storage'] and p['room'] == 'Tower 3' for p in boxes['places'])
+    # Each box is its own patch of the drawing, stacked and not overlapping.
+    tops = sorted(p['shape']['rect'][1] for p in boxes['places'])
+    assert len(set(tops)) == 10 and tops == sorted(tops)
+
+    # The way back out runs the whole way: floor, freezer, tower.
+    assert [s['name'] for s in boxes['trail']] == ['-80 freezer 1', 'Tower 3']
+    assert boxes['trail'][0]['map_name'] == 'Floor 3'
+
+
+def test_a_grid_can_be_lettered_and_is_bounded(client, plan_pdf):
+    outer, freezer = _a_freezer(client, plan_pdf)
+    grid = client.as_user('ann').post(f"/api/places/{freezer['id']}/inside/grid",
+                                      json={'rows': 2, 'cols': 3, 'style': 'grid', 'kind': 'box'}).json['map']
+    assert [p['name'] for p in grid['places']] == ['A1', 'A2', 'A3', 'B1', 'B2', 'B3']
+
+    _, other = _a_freezer(client, plan_pdf)
+    for body in ({'rows': 0, 'cols': 1}, {'rows': 60, 'cols': 1}, {'rows': 5, 'cols': 40},
+                 {'rows': 50, 'cols': 20}, {'rows': 2, 'cols': 2, 'kind': 'spaceship'}):
+        res = client.as_user('ann').post(f"/api/places/{other['id']}/inside/grid", json=body)
+        assert res.status_code == 400, body
+    assert client.as_user('bob').post(f"/api/places/{other['id']}/inside/grid",
+                                      json={'rows': 2, 'cols': 1}).status_code == 403

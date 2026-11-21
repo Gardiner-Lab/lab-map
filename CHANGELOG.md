@@ -11,6 +11,11 @@
   a tower lists its tubes without any record being re-filed. Clicking the freezer on the floor plan then
   offers **Open the inside**, and a line above the map leads back out to the place and the floor it is on.
   It goes as deep as a lab needs: a freezer of towers, a tower of boxes.
+- **Dividing something up, instead of photographing it.** Nobody has a picture of the inside of a tower, so
+  for a rack, a cabinet or a shelf the dialog offers to divide it: say how many boxes or shelves, and the
+  drawing is made here with each one marked, named and ready to hold stocks. Numbered down the tower
+  (*Box 1 … Box 10*) or lettered across a grid (*A1 … B3*). Uploading a picture is still there for the
+  freezer itself, where a photograph of the open door is what a lab actually has.
 - **Three kinds of place for what lives inside one**: rack or tower, drawer, and box. All hold stocks.
 
 ### Changed
@@ -18,6 +23,7 @@
   inside, not from that list, so the list stays short; a link to one still opens it.
 - Removing a place, or a whole map, removes the maps of the insides below it, which nothing could reach
   otherwise. As with a map, they are hidden rather than erased, so a backup can bring them back.
+- The list beside the map reads numbers as numbers, so a tower's boxes run 1, 2, … 10 rather than 1, 10, 2.
 
 ## [0.1.1] - 2026-11-20
 

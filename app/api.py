@@ -129,6 +129,13 @@ def add_inside(person, place_id):
                                               data, name, page)}), 201
 
 
+@api.post('/places/<place_id>/inside/grid')
+@signed_in
+def add_inside_grid(person, place_id):
+    """The inside divided up rather than photographed: a tower of boxes, a unit of shelves."""
+    return jsonify({'map': maps.create_inside_grid(person, place_id, body())}), 201
+
+
 @api.put('/places/<place_id>')
 @signed_in
 def change_place(person, place_id):
