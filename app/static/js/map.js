@@ -488,7 +488,7 @@ function showPlace(place) {
     parts.push(el('div', { class: 'inside' },
       el('button', { class: 'tt-btn', onclick: () => insideDialog(place) },
         glyph('add'), ' Add a map of the inside'),
-      el('small', { class: 'muted' }, 'A picture of the freezer or unit, with its towers, racks or shelves drawn on.')));
+      el('small', { class: 'muted' }, 'Its towers, shelves or boxes: drawn from how many it has, or from a picture of it.')));
   }
   const booking = el('div');
   const stocks = el('div');
@@ -796,22 +796,44 @@ function uploadField() {
  * unit with its shelves. It is marked up exactly as a floor plan is, and is reached by clicking
  * the place it is inside rather than from the list of maps.
  */
+/**
+ * What dividing something up means, by what it is: an upright freezer or fridge is shelves, a chest
+ * freezer's towers stand side by side, a tower is boxes stacked, a box is a grid of positions.
+ * These are only the starting numbers — the dialog lets any of them be changed.
+ */
+const INSIDE_PLAN = {
+  freezer80: { word: 'towers', kind: 'rack', prefix: 'Tower', rows: 1, cols: 5 },
+  freezer20: { word: 'shelves', kind: 'shelf', prefix: 'Shelf', rows: 5, cols: 1 },
+  fridge: { word: 'shelves', kind: 'shelf', prefix: 'Shelf', rows: 5, cols: 1 },
+  fridgefreezer: { word: 'shelves', kind: 'shelf', prefix: 'Shelf', rows: 5, cols: 1 },
+  coldroom: { word: 'shelves', kind: 'shelf', prefix: 'Shelf', rows: 6, cols: 1 },
+  cabinet: { word: 'shelves', kind: 'shelf', prefix: 'Shelf', rows: 5, cols: 1 },
+  shelf: { word: 'shelves', kind: 'shelf', prefix: 'Shelf', rows: 5, cols: 1 },
+  rack: { word: 'boxes', kind: 'box', prefix: 'Box', rows: 10, cols: 1 },
+  drawer: { word: 'boxes', kind: 'box', prefix: 'Box', rows: 4, cols: 3 },
+  box: { word: 'positions', kind: 'box', prefix: '', rows: 9, cols: 9, style: 'grid' },
+  room: { word: 'places', kind: 'other', prefix: 'Place', rows: 3, cols: 3 },
+  other: { word: 'parts', kind: 'other', prefix: 'Part', rows: 4, cols: 1 },
+};
+
 function insideDialog(place) {
   const d = $('dialog');
-  const shelves = place.kind === 'cabinet' || place.kind === 'shelf';
-  // A tower is boxes stacked and a unit is shelves: those need no photograph, just dividing up.
-  const divides = place.kind === 'rack' || shelves;
+  const plan = INSIDE_PLAN[place.kind] || INSIDE_PLAN.other;
   const f = {
-    name: el('input', { maxlength: 120, placeholder: shelves ? 'e.g. Shelves' : 'e.g. Towers' }),
+    name: el('input', { maxlength: 120, placeholder: `e.g. ${plan.word.charAt(0).toUpperCase()}${plan.word.slice(1)}` }),
     file: uploadField(),
     page: el('input', { type: 'number', min: 1, value: 1, style: 'width:6rem' }),
-    rows: el('input', { type: 'number', min: 1, max: 50, value: place.kind === 'rack' ? 10 : 5, style: 'width:5rem' }),
-    cols: el('input', { type: 'number', min: 1, max: 26, value: 1, style: 'width:5rem' }),
-    prefix: el('input', { maxlength: 40, value: place.kind === 'rack' ? 'Box' : 'Shelf', style: 'width:8rem' }),
+    rows: el('input', { type: 'number', min: 1, max: 50, value: plan.rows, style: 'width:5rem' }),
+    cols: el('input', { type: 'number', min: 1, max: 26, value: plan.cols, style: 'width:5rem' }),
+    prefix: el('input', { maxlength: 40, value: plan.prefix, style: 'width:8rem' }),
+    style: el('select', {},
+      el('option', { value: 'numbers', selected: plan.style !== 'grid' }, 'Numbered: 1, 2, 3…'),
+      el('option', { value: 'grid', selected: plan.style === 'grid' }, 'Lettered grid: A1, A2…')),
   };
-  // Which way this one is being made: a picture of it, or a grid drawn here.
-  let how = divides ? 'grid' : 'picture';
-  f.file.required = how === 'picture';
+  // Drawn here by default, whatever it is: most labs have no photograph of the inside of anything.
+  // A picture is there for the ones that do, and for anything the drawing cannot say.
+  let how = 'grid';
+  f.file.required = false;
   const pick = (value) => el('label', { class: 'choice' },
     el('input', {
       type: 'radio', name: 'how', value, checked: how === value,
@@ -823,13 +845,14 @@ function insideDialog(place) {
         f.file.required = how === 'picture';
       },
     }),
-    el('span', {}, value === 'picture' ? 'A picture or PDF of it' : (shelves ? 'Divide it into shelves' : 'Divide it into boxes')));
+    el('span', {}, value === 'picture' ? 'A picture or PDF of it instead' : `Draw its ${plan.word}`));
   const byGrid = el('div', { hidden: how !== 'grid' },
     el('div', { class: 'row' },
-      el('label', { class: 'field' }, el('span', {}, shelves ? 'Shelves' : 'Boxes'), f.rows),
-      el('label', { class: 'field' }, el('span', {}, 'Columns'), f.cols),
-      el('label', { class: 'field' }, el('span', {}, 'Called'), f.prefix)),
-    el('small', { class: 'muted' }, 'Numbered from the top. Each one holds stocks, and can be divided again.'));
+      el('label', { class: 'field' }, el('span', {}, 'Down'), f.rows),
+      el('label', { class: 'field' }, el('span', {}, 'Across'), f.cols),
+      el('label', { class: 'field' }, el('span', {}, 'Called'), f.prefix),
+      el('label', { class: 'field' }, el('span', {}, 'Named'), f.style)),
+    el('small', { class: 'muted' }, `Counted from the top left. Each one holds stocks, and can be divided again.`));
   const byPicture = el('div', { hidden: how !== 'picture' },
     el('label', { class: 'field' }, el('span', {}, 'Picture or PDF'), f.file),
     el('label', { class: 'field' }, el('span', {}, 'Page of the PDF'), f.page));
@@ -848,31 +871,31 @@ function insideDialog(place) {
         if (how === 'grid') {
           const { map } = await api(`/places/${place.id}/inside/grid`, 'POST', {
             name: f.name.value, rows: Number(f.rows.value), cols: Number(f.cols.value),
-            kind: shelves ? 'shelf' : 'box', prefix: f.prefix.value,
+            kind: plan.kind, prefix: f.prefix.value, style: f.style.value,
           });
           d.close();
           await openMap(map.id);
-          toast(`${map.places.length} ${shelves ? 'shelves' : 'boxes'} in ${place.name}`, 'success');
+          toast(`${map.places.length} ${plan.word} in ${place.name}`, 'success');
           return;
         }
         const { map } = await api(`/places/${place.id}/inside`, 'POST', form);
         d.close();
         await openMap(map.id);
         setEditing(true);
-        toast(`Now draw the ${shelves ? 'shelves' : 'towers and racks'} on it`, 'success');
+        toast(`Now draw the ${plan.word} on it`, 'success');
       } catch (err) {
         error.textContent = err.message; error.hidden = false;
       } finally { busy.hidden = true; submit.disabled = false; }
     },
   },
   el('h2', {}, `Inside ${place.name}`),
-  el('p', { class: 'muted' }, divides
-    ? 'Divide it up and the drawing is made here, each one named and ready to hold stocks. Or upload a photograph of it and draw them on yourself.'
-    : 'A photograph or drawing of the freezer with its door open, or the rack plan from its maker. Upload it, then draw a box round each tower or rack and name it; a rack holds stocks like anywhere else.'),
+  el('p', { class: 'muted' }, `Say how many ${plan.word} it has and the drawing is made here, each one named `
+    + 'and ready to hold stocks. Or upload a photograph of it with the door open, or the plan from its maker, '
+    + 'and draw them on yourself.'),
   el('label', { class: 'field' }, el('span', {}, 'Name'), f.name,
-    el('small', {}, 'What to call this view. Left empty, “' + (shelves ? 'Shelves' : 'Inside') + '”.')),
-  divides ? el('div', { class: 'choices' }, pick('grid'), pick('picture')) : null,
-  divides ? byGrid : null,
+    el('small', {}, 'What to call this view. Left empty, “Inside”.')),
+  el('div', { class: 'choices' }, pick('grid'), pick('picture')),
+  byGrid,
   byPicture,
   busy, error,
   el('div', { class: 'foot' },

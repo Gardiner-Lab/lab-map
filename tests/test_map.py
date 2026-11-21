@@ -274,3 +274,20 @@ def test_a_place_knows_the_way_down_to_it(client, plan_pdf):
     assert places['Box 3']['floor'] == 'Floor 3', 'the plan the whole way up'
     assert places['Tower 3']['path'] == ['-80 freezer 1']
     assert places['-80 freezer 1']['path'] == [], 'a place on the floor plan is not inside anything'
+
+
+def test_the_drawing_is_shaped_like_the_thing(client, plan_pdf):
+    """Towers stand side by side and shelves stack: a grid of one row is not a row of flat boxes."""
+    from app import plans
+    tall_w, tall_h = plans.cell_size(1, 5)          # five towers across
+    flat_w, flat_h = plans.cell_size(5, 1)          # five shelves down
+    square_w, square_h = plans.cell_size(9, 9)      # a box's positions
+    assert tall_h > tall_w and flat_w > flat_h and square_w == square_h
+
+    outer, freezer = _a_freezer(client, plan_pdf)
+    towers = client.as_user('ann').post(f"/api/places/{freezer['id']}/inside/grid",
+                                        json={'rows': 1, 'cols': 5, 'kind': 'rack', 'prefix': 'Tower'}).json['map']
+    assert towers['width'] > towers['height'], 'a row of towers is a wide picture'
+    # Side by side: same top, each further right than the last.
+    rects = sorted((p['shape']['rect'] for p in towers['places']), key=lambda r: r[0])
+    assert len({r[1] for r in rects}) == 1 and [r[0] for r in rects] == sorted(r[0] for r in rects)

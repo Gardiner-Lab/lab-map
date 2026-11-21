@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.0] - 2026-11-21
+
+### Changed
+- **Anything that holds things is drawn from how many it has, not from a photograph.** Dividing up was
+  offered for towers, cabinets and shelves; it is now the first thing offered for freezers, fridges, cold
+  rooms and the rest as well, since hardly any lab has a picture of the inside of its freezer. Each kind
+  starts from what it usually is — a −80 as five towers standing side by side, a fridge or a −20 as five
+  shelves stacked, a tower as ten boxes, a box as a 9 × 9 grid of positions, lettered A1 downwards — and
+  every number can be changed before it is made. Uploading a picture or a PDF is still there, a click away,
+  for the ones a lab does have a drawing of.
+- **The drawing looks like the thing.** Towers side by side come out tall and narrow, shelves wide and
+  shallow, a grid of positions square, rather than every cell the same landscape box.
+
 ## [0.2.0] - 2026-11-21
 
 ### Added

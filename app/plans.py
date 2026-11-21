@@ -208,14 +208,28 @@ def read(data: bytes, filename: str, page_number: int = 0) -> Tuple[Image.Image,
     return from_image(data)
 
 
+def cell_size(rows: int, cols: int) -> Tuple[int, int]:
+    """
+    How big to draw each one, so the picture looks like the thing: towers standing side by side are
+    tall and narrow, shelves stacked up are wide and shallow, a box's grid of positions is square.
+    """
+    if rows == 1 and cols > 1:
+        return 150, 420                      # a row of towers
+    if cols == 1 and rows > 1:
+        return 420, 90                       # shelves, or boxes up a tower
+    if rows > 1 and cols > 1:
+        return 90, 90                        # a grid of positions
+    return 300, 200                          # one of something
+
+
 def grid(rows: int, cols: int, labels: List[str], title: str = '') -> Image.Image:
     """
-    A drawing of a thing divided up, for when there is no photograph of it: a tower of boxes, a unit
-    of shelves. Cells are drawn in the order the labels come, left to right and top to bottom, and the
-    places marked on it line up with them exactly (maps.grid_shapes).
+    A drawing of a thing divided up, for when there is no photograph of it: a freezer of towers, a
+    fridge of shelves, a tower of boxes. Cells are drawn in the order the labels come, left to right
+    and top to bottom, and the places marked on it line up with them exactly (grid_shapes).
     """
     from PIL import ImageDraw
-    cell_w, cell_h = 200, 120
+    cell_w, cell_h = cell_size(rows, cols)
     pad, head = 30, 54 if title else 30
     width = pad * 2 + cols * cell_w
     height = head + pad + rows * cell_h
@@ -236,7 +250,7 @@ def grid(rows: int, cols: int, labels: List[str], title: str = '') -> Image.Imag
 
 def grid_shapes(rows: int, cols: int, width: int, height: int) -> List[dict]:
     """Where each cell of grid() is, as fractions of the drawing: the shape of each place on it."""
-    cell_w, cell_h = 200, 120
+    cell_w, cell_h = cell_size(rows, cols)
     pad, head = 30, height - 30 - rows * cell_h
     out = []
     for r in range(rows):
