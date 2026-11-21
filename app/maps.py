@@ -60,7 +60,20 @@ def can_see(person: Person, lab_id: str) -> bool:
 
 
 def can_edit(person: Person, lab_id: str) -> bool:
-    return lab_id in person.admin_lab_ids
+    """
+    Anyone in the lab draws its maps: the people who know where things are kept are the ones at the
+    bench, not only the lab admins, and a map nobody may correct goes stale.
+    """
+    return person.is_admin or lab_id in person.lab_ids
+
+
+def can_remove(person: Person, lab_id: str, created_by: Optional[str]) -> bool:
+    """
+    Taking something away is not the same as correcting it: whoever made it may undo their own work,
+    and a lab admin (or an administrator) may clear up anyone's.
+    """
+    return (person.is_admin or lab_id in person.admin_lab_ids
+            or bool(created_by) and created_by == person.username)
 
 
 def _map_row(conn, map_id: str):
@@ -80,7 +93,15 @@ def _seen(person: Person, conn, map_id: str):
 def _editable(person: Person, conn, map_id: str):
     row = _seen(person, conn, map_id)
     if not can_edit(person, row['lab_id']):
-        raise Forbidden("Only the lab's lab admins change its maps")
+        raise Forbidden("Only the lab's own people change its maps")
+    return row
+
+
+def _removable(person: Person, conn, map_id: str, created_by: Optional[str], what: str):
+    """Whoever made it, a lab admin, or an administrator."""
+    row = _seen(person, conn, map_id)
+    if not can_remove(person, row['lab_id'], created_by):
+        raise Forbidden(f"{what} can be taken away by whoever added it, or by the lab's lab admins")
     return row
 
 
@@ -92,6 +113,8 @@ def map_dict(person: Person, row, places: Optional[List[dict]] = None, labs: Opt
         'name': row['name'], 'description': row['description'],
         'width': row['width'], 'height': row['height'], 'source_name': row['source_name'],
         'updated_at': row['updated_at'], 'can_edit': editable,
+        'can_remove': can_remove(person, row['lab_id'], row['created_by']),
+        'created_by': row['created_by'],
         'drawing': f"/plans/{row['id']}.png?v={row['updated_at']}",
         'overview': f"/plans/{row['id']}-overview.png?v={row['updated_at']}",
     }
@@ -103,7 +126,8 @@ def map_dict(person: Person, row, places: Optional[List[dict]] = None, labs: Opt
     return out
 
 
-def place_dict(row, map_row=None, labs: Optional[dict] = None, inside: Optional[str] = None) -> dict:
+def place_dict(row, map_row=None, labs: Optional[dict] = None, inside: Optional[str] = None,
+               person: Optional[Person] = None, lab_id: str = '') -> dict:
     out = {
         'id': row['id'], 'map_id': row['map_id'], 'kind': row['kind'], 'name': row['name'],
         'room': row['room'], 'shape': json.loads(row['shape']), 'resource_id': row['resource_id'],
@@ -111,7 +135,11 @@ def place_dict(row, map_row=None, labs: Optional[dict] = None, inside: Optional[
         # The map of what is inside this one, if it has been drawn: a freezer's towers, a unit's shelves.
         'inside_map_id': inside,
         'can_have_inside': row['kind'] in STORAGE,
+        'created_by': row['created_by'],
     }
+    if person is not None:
+        out['can_remove'] = can_remove(person, lab_id or (map_row['lab_id'] if map_row is not None else ''),
+                                       row['created_by'])
     if map_row is not None:
         out['map'] = map_row['name']
         out['lab_id'] = map_row['lab_id']
@@ -155,7 +183,8 @@ def get(person: Person, map_id: str) -> dict:
         row = _seen(person, conn, map_id)
         places = conn.execute('SELECT * FROM places WHERE map_id = ? ORDER BY name COLLATE NOCASE', (map_id,)).fetchall()
         inside = _inside_maps(conn, [p['id'] for p in places])
-        out = map_dict(person, row, [place_dict(p, inside=inside.get(p['id'])) for p in places])
+        out = map_dict(person, row, [place_dict(p, inside=inside.get(p['id']), person=person,
+                                                 lab_id=row['lab_id']) for p in places])
         # A map of an inside says the whole way back out: the freezer it is in, the floor that is on.
         # Outermost first, so the page can write "Second floor › -80 freezer 1 › Towers › Tower 3".
         trail = []
@@ -203,7 +232,7 @@ def _read_upload(data: bytes, filename: str, page: int):
 def create(person: Person, lab_id: str, name: str, data: bytes, filename: str, page: int = 0) -> dict:
     lab_id = _text(lab_id, 40)
     if not can_edit(person, lab_id):
-        raise Forbidden("Only the lab's lab admins add its maps")
+        raise Forbidden("Only the lab's own people add its maps")
     name = _text(name, 120) or os.path.splitext(os.path.basename(filename or ''))[0][:120] or 'Floor plan'
     img, suggestions = _read_upload(data, filename, page)
     map_id = plans.new_id()
@@ -342,7 +371,8 @@ def _hide_inside_of(conn, place_ids) -> None:
 def delete(person: Person, map_id: str) -> None:
     """Out of sight; the drawing and places stay in the database, for a backup to bring back."""
     with db.connect() as conn:
-        _editable(person, conn, map_id)
+        row = _map_row(conn, map_id)
+        _removable(person, conn, map_id, row['created_by'], 'A map')
         conn.execute("UPDATE maps SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?", (map_id,))
         _hide_inside_of(conn, [r['id'] for r in conn.execute('SELECT id FROM places WHERE map_id = ?', (map_id,))])
 
@@ -420,7 +450,7 @@ def get_place(person: Person, place_id: str) -> dict:
         except NotFound:
             raise NotFound('No such place')
         inside = _inside_maps(conn, [place_id]).get(place_id)
-    return place_dict(row, map_row, _lab_names(), inside=inside)
+    return place_dict(row, map_row, _lab_names(), inside=inside, person=person, lab_id=map_row['lab_id'])
 
 
 def add_place(person: Person, map_id: str, data: dict) -> dict:
@@ -448,7 +478,7 @@ def update_place(person: Person, place_id: str, data: dict) -> dict:
 def delete_place(person: Person, place_id: str) -> None:
     with db.connect() as conn:
         old = _place_row(conn, place_id)
-        _editable(person, conn, old['map_id'])
+        _removable(person, conn, old['map_id'], old['created_by'], 'A place')
         _hide_inside_of(conn, [place_id])
         conn.execute('DELETE FROM places WHERE id = ?', (place_id,))
 
@@ -476,7 +506,7 @@ def all_places(person: Person, storage_only: bool = False) -> List[dict]:
             path.append(name)
             at, top = up, map_name
         path.reverse()
-        d = place_dict(r)
+        d = place_dict(r, person=person, lab_id=r['map_lab'])
         d.update(map=r['map_name'], lab_id=r['map_lab'], lab=labs.get(r['map_lab'], ''),
                  path=path, floor=top)
         out.append(d)

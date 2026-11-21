@@ -35,9 +35,9 @@ def test_rubbish_is_refused(client):
     assert res.status_code == 400
 
 
-def test_only_lab_admins_add_maps(client, plan_pdf):
-    assert upload(client.as_user('bob'), plan_pdf).status_code == 403
-    assert upload(client.as_user('cat'), plan_pdf, lab='1').status_code == 403
+def test_the_labs_own_people_add_maps(client, plan_pdf):
+    assert upload(client.as_user('bob'), plan_pdf).status_code == 201, 'a member, not a lab admin'
+    assert upload(client.as_user('cat'), plan_pdf, lab='1').status_code == 403, 'another lab'
     assert upload(client.as_user('root'), plan_pdf, lab='1').status_code == 201
 
 
@@ -48,9 +48,9 @@ def test_maps_are_the_labs_own(client, plan_pdf):
     assert client.as_user('cat').get(f'/api/maps/{map_id}').status_code == 404
     assert client.as_user('cat').get(f'/plans/{map_id}.png').status_code == 404
     assert client.as_user('bob').get(f'/plans/{map_id}.png').status_code == 200
-    # A member sees the places, not the suggestions, and cannot change anything.
+    # A member draws on it, but did not make it, so cannot delete it.
     m = client.as_user('bob').get(f'/api/maps/{map_id}').json['map']
-    assert m['suggestions'] == [] and not m['can_edit']
+    assert m['can_edit'] and not m['can_remove'] and m['created_by'] == 'ann'
 
 
 def test_places_from_suggestions_and_drawn(client, plan_pdf):
@@ -69,7 +69,8 @@ def test_places_from_suggestions_and_drawn(client, plan_pdf):
     place = res.json['place']
     assert place['resource_id'] == 'abc' and not place['storage']
 
-    assert client.as_user('bob').put(f"/api/places/{place['id']}", json={'name': 'x'}).status_code == 403
+    assert client.as_user('bob').put(f"/api/places/{place['id']}", json={'notes': 'bob was here'}).status_code == 200, 'a member corrects it'
+    assert client.as_user('cat').put(f"/api/places/{place['id']}", json={'name': 'y'}).status_code == 404, 'another lab'
     res = as_ann().put(f"/api/places/{place['id']}", json={'shape': {'rect': [.3, .3, .1, .1]}})
     assert res.json['place']['shape'] == {'rect': [.3, .3, .1, .1]} and res.json['place']['name'] == 'Confocal'
 
@@ -108,7 +109,7 @@ def test_deleted_map_is_gone(client, plan_pdf):
     ann = client.as_user('ann')
     as_ann = lambda: client.as_user('ann')
     map_id = upload(as_ann(), plan_pdf).json['map']['id']
-    assert client.as_user('bob').delete(f'/api/maps/{map_id}').status_code == 403
+    assert client.as_user('bob').delete(f'/api/maps/{map_id}').status_code == 403, 'bob did not make it'
     assert as_ann().delete(f'/api/maps/{map_id}').status_code == 200
     assert as_ann().get('/api/maps').json['maps'] == []
 
@@ -198,7 +199,7 @@ def test_one_inside_per_place_and_only_where_things_are_kept(client, plan_pdf):
     assert not machine['can_have_inside']
     refused = _inside(client.as_user('ann'), machine['id'])
     assert refused.status_code == 400 and 'holds things' in refused.json['error']
-    assert _inside(client.as_user('bob'), freezer['id']).status_code in (400, 403)
+    assert _inside(client.as_user('bob'), freezer['id']).status_code == 400, 'a member may, but one exists'
 
 
 def test_the_inside_goes_when_its_place_does(client, plan_pdf):
@@ -256,8 +257,8 @@ def test_a_grid_can_be_lettered_and_is_bounded(client, plan_pdf):
                  {'rows': 50, 'cols': 20}, {'rows': 2, 'cols': 2, 'kind': 'spaceship'}):
         res = client.as_user('ann').post(f"/api/places/{other['id']}/inside/grid", json=body)
         assert res.status_code == 400, body
-    assert client.as_user('bob').post(f"/api/places/{other['id']}/inside/grid",
-                                      json={'rows': 2, 'cols': 1}).status_code == 403
+    assert client.as_user('cat').post(f"/api/places/{other['id']}/inside/grid",
+                                      json={'rows': 2, 'cols': 1}).status_code == 404, 'another lab'
 
 
 def test_a_place_knows_the_way_down_to_it(client, plan_pdf):
@@ -291,3 +292,33 @@ def test_the_drawing_is_shaped_like_the_thing(client, plan_pdf):
     # Side by side: same top, each further right than the last.
     rects = sorted((p['shape']['rect'] for p in towers['places']), key=lambda r: r[0])
     assert len({r[1] for r in rects}) == 1 and [r[0] for r in rects] == sorted(r[0] for r in rects)
+
+
+def test_anyone_in_the_lab_draws_but_only_its_maker_or_a_lab_admin_removes(client, plan_pdf):
+    """A map nobody may correct goes stale; a map anyone may delete is not safe either."""
+    ann, bob = client.as_user('ann'), client.as_user('bob')      # ann lab admin, bob member
+    map_id = upload(client.as_user('bob'), plan_pdf, title='Bob\'s floor').json['map']['id']
+
+    # Bob made it, so he may change it and take it away; ann may too, as a lab admin.
+    mine = client.as_user('bob').get(f'/api/maps/{map_id}').json['map']
+    assert mine['can_edit'] and mine['can_remove'] and mine['created_by'] == 'bob'
+    assert client.as_user('ann').get(f'/api/maps/{map_id}').json['map']['can_remove'], 'a lab admin may'
+
+    # A place ann draws on bob's map: bob may correct it, but not take it away.
+    place = client.as_user('ann').post(f'/api/maps/{map_id}/places', json={
+        'name': 'Fridge', 'kind': 'fridge', 'shape': {'rect': [.1, .1, .1, .1]}}).json['place']
+    seen = next(p for p in client.as_user('bob').get(f'/api/maps/{map_id}').json['map']['places']
+                if p['id'] == place['id'])
+    assert seen['created_by'] == 'ann' and not seen['can_remove']
+    assert client.as_user('bob').put(f"/api/places/{place['id']}", json={'name': 'Fridge 2'}).status_code == 200
+    refused = client.as_user('bob').delete(f"/api/places/{place['id']}")
+    assert refused.status_code == 403 and 'whoever added it' in refused.json['error']
+
+    # What bob draws himself, he may take away.
+    his = client.as_user('bob').post(f'/api/maps/{map_id}/places', json={
+        'name': 'His shelf', 'kind': 'shelf', 'shape': {'rect': [.4, .4, .1, .1]}}).json['place']
+    assert his['can_remove']
+    assert client.as_user('bob').delete(f"/api/places/{his['id']}").status_code == 200
+    # And a lab admin clears up anyone's.
+    assert client.as_user('ann').delete(f"/api/places/{place['id']}").status_code == 200
+    assert client.as_user('ann').delete(f'/api/maps/{map_id}').status_code == 200

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0] - 2026-11-21
+
+### Changed
+- **Anyone in the lab draws its maps; taking something away is kept narrower.** Marking places was a lab
+  admin's job, which left the map to be drawn by the people least often at the bench, and a map nobody
+  may correct goes stale. Now every member of a lab can add a map, mark places on it, map the inside of a
+  freezer, and correct any of it. **Removing** is the exception: a map or a place can be taken away by
+  whoever added it, by one of the lab's lab admins, or by an administrator. Where it is not yours to
+  remove, the button is replaced by who added it, and the keyboard shortcut says the same.
+- Maps and places report `created_by`, and `can_remove` beside `can_edit`, so a page can show only what
+  that person may actually do.
+
 ## [0.3.0] - 2026-11-21
 
 ### Changed

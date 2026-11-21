@@ -46,7 +46,11 @@ def _upload():
 @api.get('/me')
 @signed_in
 def me(person):
+    # The labs whose maps they may draw on: anyone in the lab. admin_labs stays for whoever is a lab
+    # admin of one, which is what decides who may clear up another person's work.
     return jsonify({'person': person.to_dict(), 'kinds': maps.KINDS, 'storage': sorted(maps.STORAGE),
+                    'my_labs': [lab for lab in people.labs()
+                                if person.is_admin or lab['id'] in person.lab_ids],
                     'admin_labs': [lab for lab in people.labs() if lab['id'] in person.admin_lab_ids]})
 
 

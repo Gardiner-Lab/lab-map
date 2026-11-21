@@ -2,7 +2,7 @@
 
 A Trellis Tools module: each lab's floor plans, with its fridges, freezers, cabinets and equipment marked.
 
-- **Lab admins** upload the floor plan, as a PDF from the architect or facilities or as a picture. The labels a PDF
+- **Anyone in the lab** uploads the floor plan, as a PDF from the architect or facilities or as a picture. The labels a PDF
   uses for equipment (KK, VR, -20, -80, Kast, FC, BSC, INC…) are read with their positions, and the outline drawn round each
   is found in the drawing. Those are offered as suggested places to accept, rename or drop. Anything else is
   drawn as a box or an outline.
@@ -17,7 +17,9 @@ A Trellis Tools module: each lab's floor plans, with its fridges, freezers, cabi
   how many and the drawing is made here, each box or shelf named and ready to hold stocks.
 - `#place=<id>` opens the map on one place, so other tools (Lab Stocks' place column) can link to it.
 
-Maps belong to one lab. Its members see them, and its lab admins (and the suite's administrators) change them.
+Maps belong to one lab. Everyone in the lab sees them and draws on them: the people who know where things are
+kept are the ones at the bench. Taking something away is narrower — a map or a place goes only at the hand of
+whoever added it, one of the lab's lab admins, or an administrator.
 Stocks and bookings are fetched by the browser from those tools' own APIs, so their rules on who sees what hold.
 
 ## Running it

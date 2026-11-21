@@ -347,7 +347,7 @@ function drawMapChoice() {
   if (up) choice.append(el('option', { value: state.map.id }, `${up.name} · ${state.map.name}`));
   if (state.map) choice.value = state.map.id;
   choice.hidden = !state.maps.length && !up;
-  $('new-map').hidden = !(state.me.admin_labs || []).length;
+  $('new-map').hidden = !(state.me.my_labs || []).length;
   drawCrumb();
 }
 
@@ -411,7 +411,7 @@ async function reloadMap() {
 }
 
 function showEmpty() {
-  const admin = (state.me.admin_labs || []).length;
+  const admin = (state.me.my_labs || []).length;
   $('empty').hidden = false;
   put($('empty'), el('div', { class: 'box' },
     el('img', { src: `${MAP.base}/static/trellis/map.svg`, alt: '' }),
@@ -666,7 +666,10 @@ async function editPlace(place, shape) {
     el('label', { class: 'field' }, el('span', {}, 'Notes'), f.notes),
     error,
     el('div', { class: 'foot' },
-      place ? el('button', { type: 'button', class: 'tt-btn danger left', onclick: () => removePlace(place) }, 'Remove') : null,
+      // Correcting a place is anyone's; taking it away is whoever added it, or a lab admin.
+      place && place.can_remove !== false
+        ? el('button', { type: 'button', class: 'tt-btn danger left', onclick: () => removePlace(place) }, 'Remove')
+        : (place ? el('span', { class: 'hint left' }, `Added by ${place.created_by || 'someone else'}: only they or a lab admin can take it away.`) : null),
       el('button', { type: 'button', class: 'tt-btn', onclick: () => (place ? select(place) : cancelDraft()) }, 'Cancel'),
       el('button', { type: 'submit', class: 'tt-btn primary' }, place ? 'Save' : 'Add place'))));
   f.name.focus();
@@ -905,7 +908,7 @@ function insideDialog(place) {
 
 function newMapDialog() {
   const d = $('dialog');
-  const labs = state.me.admin_labs || [];
+  const labs = state.me.my_labs || [];
   const f = {
     lab: el('select', {}, labs.map((l) => el('option', { value: l.id }, l.name))),
     name: el('input', { maxlength: 120, placeholder: 'e.g. 3rd floor south' }),
@@ -988,7 +991,9 @@ function mapDialog() {
   el('label', { class: 'field' }, el('span', {}, 'Page of the PDF'), f.page),
   busy, error,
   el('div', { class: 'foot' },
-    el('button', {
+    m.can_remove === false
+      ? el('span', { class: 'hint left' }, `Added by ${m.created_by || 'someone else'}: only they or a lab admin can delete it.`)
+      : el('button', {
       type: 'button', class: 'tt-btn danger left',
       onclick: async () => {
         d.close();
@@ -1246,7 +1251,8 @@ function wire() {
     } else if (e.key === 'Enter' && state.draft && state.draft.points) {
       finishPoly();
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && state.editing && state.selected) {
-      removePlace(state.selected);
+      if (state.selected.can_remove === false) toast('Only whoever added this place, or a lab admin, can take it away', 'error');
+      else removePlace(state.selected);
     }
   });
   window.addEventListener('hashchange', () => route().catch((err) => toast(err.message, 'error')));
