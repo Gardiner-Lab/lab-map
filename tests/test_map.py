@@ -258,3 +258,19 @@ def test_a_grid_can_be_lettered_and_is_bounded(client, plan_pdf):
         assert res.status_code == 400, body
     assert client.as_user('bob').post(f"/api/places/{other['id']}/inside/grid",
                                       json={'rows': 2, 'cols': 1}).status_code == 403
+
+
+def test_a_place_knows_the_way_down_to_it(client, plan_pdf):
+    """Stocks' picker and its link need to tell "Box 3" in one tower from "Box 3" in the next."""
+    outer, freezer = _a_freezer(client, plan_pdf)
+    towers = _inside(client.as_user('ann'), freezer['id'], title='Towers').json['map']
+    tower = client.as_user('ann').post(f"/api/maps/{towers['id']}/places", json={
+        'name': 'Tower 3', 'kind': 'rack', 'shape': {'rect': [.5, .1, .2, .8]}}).json['place']
+    client.as_user('ann').post(f"/api/places/{tower['id']}/inside/grid",
+                               json={'rows': 4, 'cols': 1, 'kind': 'box', 'prefix': 'Box'})
+
+    places = {p['name']: p for p in client.as_user('bob').get('/api/places?storage=1').json['places']}
+    assert places['Box 3']['path'] == ['-80 freezer 1', 'Tower 3']
+    assert places['Box 3']['floor'] == 'Floor 3', 'the plan the whole way up'
+    assert places['Tower 3']['path'] == ['-80 freezer 1']
+    assert places['-80 freezer 1']['path'] == [], 'a place on the floor plan is not inside anything'

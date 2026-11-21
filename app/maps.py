@@ -454,17 +454,30 @@ def delete_place(person: Person, place_id: str) -> None:
 
 
 def all_places(person: Person, storage_only: bool = False) -> List[dict]:
-    """Every place on the maps they can see: for Stocks' place picker, and finding a place by name."""
+    """
+    Every place on the maps they can see: for Stocks' place picker, and finding a place by name.
+    Each carries the way down to it — ["Second floor", "-80 freezer 1", "Tower 3"] — so a box deep
+    inside a freezer can be told from the identically named box in the tower beside it.
+    """
     labs = _lab_names()
     with db.connect() as conn:
-        rows = conn.execute('SELECT p.*, m.name AS map_name, m.lab_id AS map_lab FROM places p '
+        rows = conn.execute('SELECT p.*, m.name AS map_name, m.lab_id AS map_lab, m.inside_of FROM places p '
                             'JOIN maps m ON m.id = p.map_id WHERE m.deleted_at IS NULL '
                             'ORDER BY m.name COLLATE NOCASE, p.room COLLATE NOCASE, p.name COLLATE NOCASE').fetchall()
+        # The name of every place, and the place each map is inside, to walk the way down to a place.
+        named = {r['id']: (r['name'], r['inside_of'], r['map_name']) for r in rows}
     out = []
     for r in rows:
         if not can_see(person, r['map_lab']) or (storage_only and r['kind'] not in STORAGE):
             continue
+        path, at, top = [], r['inside_of'], r['map_name']
+        while at and at in named and len(path) < 12:
+            name, up, map_name = named[at]
+            path.append(name)
+            at, top = up, map_name
+        path.reverse()
         d = place_dict(r)
-        d.update(map=r['map_name'], lab_id=r['map_lab'], lab=labs.get(r['map_lab'], ''))
+        d.update(map=r['map_name'], lab_id=r['map_lab'], lab=labs.get(r['map_lab'], ''),
+                 path=path, floor=top)
         out.append(d)
     return out

@@ -24,6 +24,8 @@
 - Removing a place, or a whole map, removes the maps of the insides below it, which nothing could reach
   otherwise. As with a map, they are hidden rather than erased, so a backup can bring them back.
 - The list beside the map reads numbers as numbers, so a tower's boxes run 1, 2, … 10 rather than 1, 10, 2.
+- `GET /api/places` gives each place the way down to it (`path`, and `floor` for the plan it is on), so Lab
+  Stocks can tell one tower's "Box 3" from the next one's, in its place picker and on its link.
 
 ## [0.1.1] - 2026-11-20
 
