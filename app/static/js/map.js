@@ -15,6 +15,7 @@ const MAP = window.MAP;
 const COLOURS = {
   fridge: '#3a8fd1', freezer20: '#2364aa', freezer80: '#5a3da6', fridgefreezer: '#2a7f9e', coldroom: '#1497a8',
   cabinet: '#8b5a2b', shelf: '#b07d2a', equipment: '#7a4a8f', room: '#6f665c', other: '#8a8378',
+  rack: '#1f7a5a', drawer: '#9c6b16', box: '#7d6f3a',
 };
 const MIN_SCALE = 0.02;
 const MAX_SCALE = 4;
@@ -338,9 +339,28 @@ function drawMapChoice() {
     for (const m of maps) group.append(el('option', { value: m.id }, m.name));
     choice.append(group);
   }
+  // A map of an inside is not in the list: it is reached through the place it is inside. While one
+  // is open the chooser shows it anyway, so the name at the top is the map you are looking at.
+  const up = state.map && state.map.inside_of_place;
+  if (up) choice.append(el('option', { value: state.map.id }, `${up.name} · ${state.map.name}`));
   if (state.map) choice.value = state.map.id;
-  choice.hidden = !state.maps.length;
+  choice.hidden = !state.maps.length && !up;
   $('new-map').hidden = !(state.me.admin_labs || []).length;
+  drawCrumb();
+}
+
+/** The way back out of a map of an inside: to the floor plan, and to the place itself. */
+function drawCrumb() {
+  const crumb = $('crumb');
+  const up = state.map && state.map.inside_of_place;
+  crumb.hidden = !up;
+  if (!up) return;
+  put(crumb,
+    el('button', { class: 'link', title: `Back to ${up.map_name}`, onclick: () => openMap(up.map_id) }, up.map_name),
+    el('span', { class: 'sep' }, '›'),
+    el('button', { class: 'link', title: `Back to ${up.name} on ${up.map_name}`, onclick: () => openMap(up.map_id, up.id) }, up.name),
+    el('span', { class: 'sep' }, '›'),
+    el('span', { class: 'here' }, state.map.name));
 }
 
 async function openMap(id, placeId) {
@@ -350,7 +370,8 @@ async function openMap(id, placeId) {
   state.selected = null;
   state.suggestion = null;
   state.draft = null;
-  remember('map', map.id);
+  // Coming back later opens the floor plan again, not the inside of a freezer.
+  if (!map.inside_of) remember('map', map.id);
   $('empty').hidden = true;
   const overview = `${MAP.base}${map.overview}`;
   if ($('overview').getAttribute('src') !== overview) $('overview').src = overview;
@@ -446,6 +467,19 @@ function showPlace(place) {
     el('div', { class: 'meta' }, [place.room, state.map.name].filter(Boolean).join(' · ')),
     place.notes ? el('p', { class: 'notes' }, place.notes) : null,
   ];
+  // What is inside it, when someone has drawn that: the freezer's towers, the unit's shelves.
+  if (place.inside_map_id) {
+    parts.push(el('div', { class: 'inside' },
+      el('button', {
+        class: 'tt-btn primary', title: `Open the map of the inside of ${place.name}`,
+        onclick: () => openMap(place.inside_map_id),
+      }, glyph('open'), ' Open the inside')));
+  } else if (place.can_have_inside && canEdit()) {
+    parts.push(el('div', { class: 'inside' },
+      el('button', { class: 'tt-btn', onclick: () => insideDialog(place) },
+        glyph('add'), ' Add a map of the inside'),
+      el('small', { class: 'muted' }, 'A picture of the freezer or unit, with its towers, racks or shelves drawn on.')));
+  }
   const booking = el('div');
   const stocks = el('div');
   if (place.resource_id) parts.push(booking);
@@ -747,6 +781,55 @@ function uploadField() {
   return el('input', { type: 'file', accept: '.pdf,application/pdf,image/png,image/jpeg,image/webp', required: true });
 }
 
+/**
+ * A map of what is inside a place: a picture of the freezer with its towers, or of a shelving
+ * unit with its shelves. It is marked up exactly as a floor plan is, and is reached by clicking
+ * the place it is inside rather than from the list of maps.
+ */
+function insideDialog(place) {
+  const d = $('dialog');
+  const shelves = place.kind === 'cabinet' || place.kind === 'shelf';
+  const f = {
+    name: el('input', { maxlength: 120, placeholder: shelves ? 'e.g. Shelves' : 'e.g. Towers' }),
+    file: uploadField(),
+    page: el('input', { type: 'number', min: 1, value: 1, style: 'width:6rem' }),
+  };
+  const error = el('div', { class: 'error', hidden: true });
+  const busy = el('div', { class: 'busy-note', hidden: true }, el('span', { class: 'spinner' }), 'Reading the picture…');
+  const submit = el('button', { type: 'submit', class: 'tt-btn primary' }, 'Upload');
+  put(d, el('form', {
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const form = new FormData();
+      form.append('name', f.name.value);
+      form.append('page', f.page.value || '1');
+      form.append('file', f.file.files[0]);
+      busy.hidden = false; error.hidden = true; submit.disabled = true;
+      try {
+        const { map } = await api(`/places/${place.id}/inside`, 'POST', form);
+        d.close();
+        await openMap(map.id);
+        setEditing(true);
+        toast(`Now draw the ${shelves ? 'shelves' : 'towers and racks'} on it`, 'success');
+      } catch (err) {
+        error.textContent = err.message; error.hidden = false;
+      } finally { busy.hidden = true; submit.disabled = false; }
+    },
+  },
+  el('h2', {}, `Inside ${place.name}`),
+  el('p', { class: 'muted' }, shelves
+    ? 'A photograph or drawing of the unit with its shelves. Upload it, then draw a box round each shelf and name it; a shelf holds stocks like anywhere else.'
+    : 'A photograph or drawing of the freezer with its door open, or the rack plan from its maker. Upload it, then draw a box round each tower or rack and name it; a rack holds stocks like anywhere else.'),
+  el('label', { class: 'field' }, el('span', {}, 'Name'), f.name,
+    el('small', {}, 'What to call this view. Left empty, “' + (shelves ? 'Shelves' : 'Inside') + '”.')),
+  el('label', { class: 'field' }, el('span', {}, 'Picture or PDF'), f.file),
+  el('label', { class: 'field' }, el('span', {}, 'Page of the PDF'), f.page),
+  busy, error,
+  el('div', { class: 'foot' },
+    el('button', { type: 'button', class: 'tt-btn', onclick: () => d.close() }, 'Cancel'), submit)));
+  d.showModal();
+}
+
 function newMapDialog() {
   const d = $('dialog');
   const labs = state.me.admin_labs || [];
@@ -1027,6 +1110,16 @@ async function route() {
     const place = placeId && state.map.places.find((p) => p.id === placeId);
     if (place && (!state.selected || state.selected.id !== place.id)) select(place, true);
     return;
+  }
+  // A map of an inside is not in the list of maps — it is reached through its place — but a link
+  // to one still opens it.
+  if (mapId && !state.maps.some((m) => m.id === mapId)) {
+    try {
+      await openMap(mapId, placeId);
+      return;
+    } catch (err) {
+      toast(err.status === 404 ? 'That map is not one you can see' : err.message, 'error');
+    }
   }
   const known = state.maps.find((m) => m.id === mapId) || state.maps.find((m) => m.id === recall('map')) || state.maps[0];
   if (!known) { showEmpty(); return; }

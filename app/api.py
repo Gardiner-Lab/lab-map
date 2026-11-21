@@ -120,6 +120,15 @@ def get_place(person, place_id):
     return jsonify({'place': maps.get_place(person, place_id)})
 
 
+@api.post('/places/<place_id>/inside')
+@signed_in
+def add_inside(person, place_id):
+    """A map of what is inside this place: a freezer's towers, a shelving unit's shelves."""
+    data, name, page = _upload()
+    return jsonify({'map': maps.create_inside(person, place_id, request.form.get('name', ''),
+                                              data, name, page)}), 201
+
+
 @api.put('/places/<place_id>')
 @signed_in
 def change_place(person, place_id):

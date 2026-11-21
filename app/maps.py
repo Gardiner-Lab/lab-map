@@ -24,10 +24,18 @@ KINDS = {
     'shelf': 'Shelf or rack',
     'equipment': 'Equipment',
     'room': 'Room',
+    # What is inside a freezer or a shelving unit, on a map of its own (see "inside maps").
+    'rack': 'Rack or tower',
+    'drawer': 'Drawer',
+    'box': 'Box',
     'other': 'Other',
 }
 # Where stocks are kept, as opposed to what is booked: these show the stocks in them.
-STORAGE = {'fridge', 'freezer20', 'freezer80', 'fridgefreezer', 'coldroom', 'cabinet', 'shelf', 'room', 'other'}
+STORAGE = {'fridge', 'freezer20', 'freezer80', 'fridgefreezer', 'coldroom', 'cabinet', 'shelf', 'room',
+           'rack', 'drawer', 'box', 'other'}
+# What a place of this kind holds, offered as the name of its inside map.
+INSIDE_NAMES = {'freezer20': 'Inside', 'freezer80': 'Inside', 'fridge': 'Inside', 'fridgefreezer': 'Inside',
+                'coldroom': 'Inside', 'cabinet': 'Shelves', 'shelf': 'Shelves', 'rack': 'Inside'}
 MAX_UPLOAD = 60 * 1024 * 1024
 
 
@@ -87,6 +95,7 @@ def map_dict(person: Person, row, places: Optional[List[dict]] = None, labs: Opt
         'drawing': f"/plans/{row['id']}.png?v={row['updated_at']}",
         'overview': f"/plans/{row['id']}-overview.png?v={row['updated_at']}",
     }
+    out['inside_of'] = row['inside_of'] if 'inside_of' in row.keys() else None
     if places is not None:
         out['places'] = places
         # Suggestions are for whoever marks the places.
@@ -94,11 +103,14 @@ def map_dict(person: Person, row, places: Optional[List[dict]] = None, labs: Opt
     return out
 
 
-def place_dict(row, map_row=None, labs: Optional[dict] = None) -> dict:
+def place_dict(row, map_row=None, labs: Optional[dict] = None, inside: Optional[str] = None) -> dict:
     out = {
         'id': row['id'], 'map_id': row['map_id'], 'kind': row['kind'], 'name': row['name'],
         'room': row['room'], 'shape': json.loads(row['shape']), 'resource_id': row['resource_id'],
         'match': row['match'], 'notes': row['notes'], 'storage': row['kind'] in STORAGE,
+        # The map of what is inside this one, if it has been drawn: a freezer's towers, a unit's shelves.
+        'inside_map_id': inside,
+        'can_have_inside': row['kind'] in STORAGE,
     }
     if map_row is not None:
         out['map'] = map_row['name']
@@ -110,11 +122,23 @@ def place_dict(row, map_row=None, labs: Optional[dict] = None) -> dict:
 
 # --- maps ------------------------------------------------------------------------
 
+def _inside_maps(conn, place_ids) -> dict:
+    """{place id: the id of the map of its inside}, for the places that have one."""
+    ids = list(place_ids)
+    if not ids:
+        return {}
+    marks = ', '.join('?' * len(ids))
+    return {r['inside_of']: r['id'] for r in conn.execute(
+        f'SELECT id, inside_of FROM maps WHERE deleted_at IS NULL AND inside_of IN ({marks})', ids)}
+
+
 def visible(person: Person) -> List[dict]:
+    """The floor plans. A map of the inside of a freezer is reached through that freezer, not listed here."""
     labs = _lab_names()
     with db.connect() as conn:
         rows = conn.execute('SELECT m.*, (SELECT COUNT(*) FROM places p WHERE p.map_id = m.id) AS n '
-                            'FROM maps m WHERE m.deleted_at IS NULL ORDER BY m.name COLLATE NOCASE').fetchall()
+                            'FROM maps m WHERE m.deleted_at IS NULL AND m.inside_of IS NULL '
+                            'ORDER BY m.name COLLATE NOCASE').fetchall()
     out = []
     for r in rows:
         if can_see(person, r['lab_id']):
@@ -130,7 +154,15 @@ def get(person: Person, map_id: str) -> dict:
     with db.connect() as conn:
         row = _seen(person, conn, map_id)
         places = conn.execute('SELECT * FROM places WHERE map_id = ? ORDER BY name COLLATE NOCASE', (map_id,)).fetchall()
-    return map_dict(person, row, [place_dict(p) for p in places])
+        inside = _inside_maps(conn, [p['id'] for p in places])
+        out = map_dict(person, row, [place_dict(p, inside=inside.get(p['id'])) for p in places])
+        # A map of an inside says what it is the inside of, so the page can offer the way back out.
+        if row['inside_of']:
+            up = conn.execute('SELECT p.id, p.name, p.map_id, m.name AS map_name FROM places p '
+                              'JOIN maps m ON m.id = p.map_id WHERE p.id = ?', (row['inside_of'],)).fetchone()
+            out['inside_of_place'] = ({'id': up['id'], 'name': up['name'], 'map_id': up['map_id'],
+                                       'map_name': up['map_name']} if up else None)
+    return out
 
 
 def _save(conn, img, map_id: str) -> None:
@@ -176,6 +208,32 @@ def create(person: Person, lab_id: str, name: str, data: bytes, filename: str, p
     return get(person, map_id)
 
 
+def create_inside(person: Person, place_id: str, name: str, data: bytes, filename: str, page: int = 0) -> dict:
+    """
+    A map of what is inside a place: a picture or PDF of a freezer with its towers and racks, or of a
+    shelving unit with its shelves, which is then marked up the way a floor plan is. It belongs to the
+    same lab as the place, and is reached by clicking that place rather than from the list of maps.
+    """
+    with db.connect() as conn:
+        place = _place_row(conn, place_id)
+        parent = _editable(person, conn, place['map_id'])
+        if place['kind'] not in STORAGE:
+            raise ValueError('Only somewhere that holds things can have a map of its inside')
+        if _inside_maps(conn, [place_id]).get(place_id):
+            raise ValueError(f'“{place["name"]}” already has a map of its inside')
+    name = _text(name, 120) or INSIDE_NAMES.get(place['kind'], 'Inside')
+    img, suggestions = _read_upload(data, filename, page)
+    map_id = plans.new_id()
+    with db.connect() as conn:
+        _save(conn, img, map_id)
+        conn.execute('INSERT INTO maps (id, lab_id, name, width, height, source_name, suggestions, '
+                     'inside_of, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                     (map_id, parent['lab_id'], name, img.width, img.height,
+                      _text(os.path.basename(filename or ''), 200), json.dumps(suggestions), place_id,
+                      person.username))
+    return get(person, map_id)
+
+
 def replace_drawing(person: Person, map_id: str, data: bytes, filename: str, page: int = 0) -> dict:
     """
     A new version of the drawing. The places stay where they were on the page (they are kept as
@@ -203,11 +261,27 @@ def update(person: Person, map_id: str, data: dict) -> dict:
     return get(person, map_id)
 
 
+def _hide_inside_of(conn, place_ids) -> None:
+    """A map of the inside of a place goes when the place does: otherwise it could be reached by nothing."""
+    ids = list(place_ids)
+    while ids:
+        marks = ', '.join('?' * len(ids))
+        maps = [r['id'] for r in conn.execute(
+            f'SELECT id FROM maps WHERE deleted_at IS NULL AND inside_of IN ({marks})', ids)]
+        if not maps:
+            return
+        marks = ', '.join('?' * len(maps))
+        conn.execute(f'UPDATE maps SET deleted_at = CURRENT_TIMESTAMP WHERE id IN ({marks})', maps)
+        # A rack inside a freezer could have an inside of its own.
+        ids = [r['id'] for r in conn.execute(f'SELECT id FROM places WHERE map_id IN ({marks})', maps)]
+
+
 def delete(person: Person, map_id: str) -> None:
     """Out of sight; the drawing and places stay in the database, for a backup to bring back."""
     with db.connect() as conn:
         _editable(person, conn, map_id)
         conn.execute("UPDATE maps SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?", (map_id,))
+        _hide_inside_of(conn, [r['id'] for r in conn.execute('SELECT id FROM places WHERE map_id = ?', (map_id,))])
 
 
 # --- suggestions -----------------------------------------------------------------
@@ -282,7 +356,8 @@ def get_place(person: Person, place_id: str) -> dict:
             map_row = _seen(person, conn, row['map_id'])
         except NotFound:
             raise NotFound('No such place')
-    return place_dict(row, map_row, _lab_names())
+        inside = _inside_maps(conn, [place_id]).get(place_id)
+    return place_dict(row, map_row, _lab_names(), inside=inside)
 
 
 def add_place(person: Person, map_id: str, data: dict) -> dict:
@@ -311,6 +386,7 @@ def delete_place(person: Person, place_id: str) -> None:
     with db.connect() as conn:
         old = _place_row(conn, place_id)
         _editable(person, conn, old['map_id'])
+        _hide_inside_of(conn, [place_id])
         conn.execute('DELETE FROM places WHERE id = ?', (place_id,))
 
 

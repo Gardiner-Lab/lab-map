@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS maps (
     height INTEGER NOT NULL,
     source_name TEXT NOT NULL DEFAULT '',     -- the file it was made from
     suggestions TEXT NOT NULL DEFAULT '[]',   -- places found in a PDF's labels, not yet taken up (JSON)
+    inside_of TEXT,                           -- the place this is the inside of (a freezer's towers,
+                                              -- a shelving unit's shelves); NULL for a floor plan
     created_by TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
@@ -63,7 +65,20 @@ def initialize(db_path: Optional[str] = None) -> None:
         # database from a read-only mount, where SQLite cannot open WAL.
         conn.execute('PRAGMA journal_mode = DELETE')
         conn.executescript(SCHEMA)
+        _add_columns(conn)
         _bring_in_files(conn)
+
+
+def _add_columns(conn) -> None:
+    """
+    Columns added after a database was first made. CREATE TABLE above does nothing to a table that
+    is already there, so a column added later is added here instead — and anything that depends on
+    it, such as its index, belongs here too rather than in the schema above.
+    """
+    have = {r['name'] for r in conn.execute('PRAGMA table_info(maps)')}
+    if 'inside_of' not in have:
+        conn.execute('ALTER TABLE maps ADD COLUMN inside_of TEXT')
+    conn.execute('CREATE INDEX IF NOT EXISTS maps_by_inside ON maps (inside_of)')
 
 
 @contextmanager

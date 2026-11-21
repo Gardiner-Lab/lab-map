@@ -9,6 +9,10 @@ A Trellis Tools module: each lab's floor plans, with its fridges, freezers, cabi
 - **Everyone in the lab** pans and zooms the plan, finds a place by name or room, and clicks it. A fridge, freezer
   or cabinet shows the stock records kept there (from Lab Stocks). A piece of equipment shows today's bookings and
   opens its calendar (from Booking).
+- **Inside a freezer or a unit**: somewhere that holds things can have a map of its own — a photograph of the
+  freezer with its door open, or a drawing — marked up with its towers, racks or shelves, each of which lists the
+  stocks kept in it. Clicking the freezer on the floor plan opens it, and a line above the map leads back out. It
+  nests as deep as a lab needs. These maps are reached through their place, not from the list of maps.
 - `#place=<id>` opens the map on one place, so other tools (Lab Stocks' place column) can link to it.
 
 Maps belong to one lab. Its members see them, and its lab admins (and the suite's administrators) change them.

@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.0] - 2026-11-21
+
+### Added
+- **A map of what is inside a freezer, a cabinet or a shelving unit.** A floor plan says which freezer; it
+  never said which tower. A freezer, fridge, fridge-freezer, cold room, cabinet, shelf or rack can now have a
+  map of its own: a lab admin clicks it and chooses **Add a map of the inside**, uploads a photograph of it
+  with the door open, a drawing, or the rack plan from its maker, and draws a box round each tower, rack or
+  shelf — the same marking up as a floor plan, including the words that find what Lab Stocks keeps there, so
+  a tower lists its tubes without any record being re-filed. Clicking the freezer on the floor plan then
+  offers **Open the inside**, and a line above the map leads back out to the place and the floor it is on.
+  It goes as deep as a lab needs: a freezer of towers, a tower of boxes.
+- **Three kinds of place for what lives inside one**: rack or tower, drawer, and box. All hold stocks.
+
+### Changed
+- The list of maps at the top left is the floor plans. A map of an inside is reached through the place it is
+  inside, not from that list, so the list stays short; a link to one still opens it.
+- Removing a place, or a whole map, removes the maps of the insides below it, which nothing could reach
+  otherwise. As with a map, they are hidden rather than erased, so a backup can bring them back.
+
 ## [0.1.1] - 2026-11-20
 
 ### Changed

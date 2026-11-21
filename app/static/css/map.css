@@ -146,3 +146,15 @@ body.tt.page { display: block; overflow: auto; }
     .panel { position: fixed; left: 0; right: 0; bottom: 0; width: auto; max-height: 55vh; z-index: 20;
         border-left: 0; border-top: 1px solid var(--border); box-shadow: var(--tt-shadow-lg); border-radius: .8rem .8rem 0 0; }
 }
+
+/* The way back out of a map of an inside (a freezer's towers, a unit's shelves). */
+.crumb { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap;
+  padding: .4rem .7rem; border-bottom: 1px solid var(--tt-border); background: var(--tt-sunk); font-size: .85rem; }
+.crumb .link { background: none; border: 0; padding: 0; font: inherit; color: var(--tt-link, #2a6f4e);
+  cursor: pointer; text-decoration: underline; }
+.crumb .link:hover { color: var(--tt-text); }
+.crumb .sep { color: var(--tt-muted); }
+.crumb .here { font-weight: 600; }
+/* Opening, or adding, the map of what is inside a place. */
+.panel .inside { display: flex; flex-direction: column; gap: .3rem; margin: .6rem 0; }
+.panel .inside small { line-height: 1.35; }

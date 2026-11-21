@@ -128,3 +128,94 @@ def test_the_drawing_is_kept_in_the_database_and_cached(client, plan_pdf):
     assert small.status_code == 200 and len(small.data) < len(full.data)
     again = client.as_user('bob').get(f'/plans/{map_id}.png', headers={'If-None-Match': full.headers['ETag']})
     assert again.status_code == 304
+
+
+def _picture(w=900, h=600):
+    buf = io.BytesIO()
+    Image.new('RGB', (w, h), 'white').save(buf, 'PNG')
+    return buf.getvalue()
+
+
+def _inside(client, place_id, data=None, name='freezer.png', title=''):
+    return client.post(f'/api/places/{place_id}/inside',
+                       data={'name': title, 'file': (io.BytesIO(data or _picture()), name)},
+                       content_type='multipart/form-data')
+
+
+def _a_freezer(client, plan_pdf):
+    """A floor plan with one freezer marked on it; returns (map, place)."""
+    m = upload(client.as_user('ann'), plan_pdf).json['map']
+    place = client.as_user('ann').post(f"/api/maps/{m['id']}/places", json={
+        'name': '-80 freezer 1', 'kind': 'freezer80', 'shape': {'rect': [.1, .1, .1, .1]}}).json['place']
+    return m, place
+
+
+def test_a_freezer_gets_a_map_of_its_inside(client, plan_pdf):
+    """A picture of the freezer, marked up with its towers, reached by clicking the freezer."""
+    outer, freezer = _a_freezer(client, plan_pdf)
+    assert freezer['inside_map_id'] is None and freezer['can_have_inside']
+
+    res = _inside(client.as_user('ann'), freezer['id'], title='Towers')
+    assert res.status_code == 201, res.json
+    inside = res.json['map']
+    assert inside['name'] == 'Towers' and inside['inside_of'] == freezer['id']
+    assert inside['inside_of_place']['name'] == '-80 freezer 1'
+    assert inside['inside_of_place']['map_id'] == outer['id'], 'the way back out'
+    assert inside['lab_id'] == outer['lab_id'], "the inside belongs to the freezer's lab"
+
+    # Towers are drawn on it as places, and hold stocks like any other place.
+    tower = client.as_user('ann').post(f"/api/maps/{inside['id']}/places", json={
+        'name': 'Tower 3', 'kind': 'rack', 'match': 'tower 3', 'shape': {'rect': [.5, .1, .2, .8]}}).json['place']
+    assert tower['storage'] and tower['kind'] == 'rack'
+
+    # The freezer now says where its inside is, so the page can offer it.
+    again = client.as_user('bob').get(f"/api/places/{freezer['id']}").json['place']
+    assert again['inside_map_id'] == inside['id']
+    on_map = next(p for p in client.as_user('bob').get(f"/api/maps/{outer['id']}").json['map']['places']
+                  if p['id'] == freezer['id'])
+    assert on_map['inside_map_id'] == inside['id']
+
+
+def test_an_inside_map_is_not_in_the_list_of_maps(client, plan_pdf):
+    """It is reached through its freezer; the chooser stays a list of floor plans."""
+    outer, freezer = _a_freezer(client, plan_pdf)
+    inside = _inside(client.as_user('ann'), freezer['id']).json['map']
+    listed = [m['id'] for m in client.as_user('ann').get('/api/maps').json['maps']]
+    assert listed == [outer['id']] and inside['id'] not in listed
+    # It is still a map, so it opens, and its lab's members may see it.
+    assert client.as_user('bob').get(f"/api/maps/{inside['id']}").status_code == 200
+    assert client.as_user('cat').get(f"/api/maps/{inside['id']}").status_code == 404
+
+
+def test_one_inside_per_place_and_only_where_things_are_kept(client, plan_pdf):
+    outer, freezer = _a_freezer(client, plan_pdf)
+    assert _inside(client.as_user('ann'), freezer['id']).status_code == 201
+    again = _inside(client.as_user('ann'), freezer['id'])
+    assert again.status_code == 400 and 'already has' in again.json['error']
+
+    machine = client.as_user('ann').post(f"/api/maps/{outer['id']}/places", json={
+        'name': 'Confocal', 'kind': 'equipment', 'shape': {'rect': [.3, .3, .1, .1]}}).json['place']
+    assert not machine['can_have_inside']
+    refused = _inside(client.as_user('ann'), machine['id'])
+    assert refused.status_code == 400 and 'holds things' in refused.json['error']
+    assert _inside(client.as_user('bob'), freezer['id']).status_code in (400, 403)
+
+
+def test_the_inside_goes_when_its_place_does(client, plan_pdf):
+    """Otherwise the map would be left with nothing that reaches it."""
+    outer, freezer = _a_freezer(client, plan_pdf)
+    inside = _inside(client.as_user('ann'), freezer['id']).json['map']
+    rack = client.as_user('ann').post(f"/api/maps/{inside['id']}/places", json={
+        'name': 'Tower 3', 'kind': 'rack', 'shape': {'rect': [.5, .1, .2, .8]}}).json['place']
+    deeper = _inside(client.as_user('ann'), rack['id'], title='Boxes').json['map']
+
+    assert client.as_user('ann').delete(f"/api/places/{freezer['id']}").status_code == 200
+    assert client.as_user('ann').get(f"/api/maps/{inside['id']}").status_code == 404
+    assert client.as_user('ann').get(f"/api/maps/{deeper['id']}").status_code == 404, 'all the way down'
+
+
+def test_deleting_a_floor_plan_takes_its_insides_with_it(client, plan_pdf):
+    outer, freezer = _a_freezer(client, plan_pdf)
+    inside = _inside(client.as_user('ann'), freezer['id']).json['map']
+    assert client.as_user('ann').delete(f"/api/maps/{outer['id']}").status_code == 200
+    assert client.as_user('ann').get(f"/api/maps/{inside['id']}").status_code == 404
