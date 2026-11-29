@@ -5,7 +5,7 @@ from functools import wraps
 from flask import Blueprint, jsonify, request
 
 from app import maps, people
-from app.maps import Forbidden, NotFound
+from app.maps import Forbidden, NotFound, Removed
 from app.plans import PlanError
 
 api = Blueprint('api', __name__)
@@ -21,6 +21,8 @@ def signed_in(fn):
             return fn(person, *args, **kwargs)
         except Forbidden as exc:
             return jsonify({'error': str(exc)}), 403
+        except Removed as exc:
+            return jsonify({'error': str(exc)}), 410
         except NotFound as exc:
             return jsonify({'error': str(exc)}), 404
         except (PlanError, ValueError, KeyError, TypeError) as exc:

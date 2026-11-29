@@ -39,6 +39,17 @@ CREATE TABLE IF NOT EXISTS places (
     updated_by TEXT
 );
 CREATE INDEX IF NOT EXISTS places_by_map ON places (map_id);
+
+-- A place taken off a map: its row goes, but stocks and links still carry its id. Kept so that
+-- following one says the place was removed, when and by whom, rather than that it is on a map
+-- nobody may see -- the only thing that could be said once the row had gone.
+CREATE TABLE IF NOT EXISTS removed_places (
+    id TEXT PRIMARY KEY,
+    map_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    removed_by TEXT,
+    removed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M', 'now'))
+);
 -- Each map's drawing as PNG: the whole of it ('full') and a small copy with its lines thickened ('overview').
 CREATE TABLE IF NOT EXISTS drawings (
     map_id TEXT NOT NULL,

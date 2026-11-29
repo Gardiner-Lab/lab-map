@@ -47,6 +47,10 @@ class NotFound(Exception):
     pass
 
 
+class Removed(NotFound):
+    """It was there, and has been taken off its map: said so, to someone who could see that map."""
+
+
 def _text(value, limit: int) -> str:
     return str(value or '').strip()[:limit]
 
@@ -408,12 +412,17 @@ def _shape(value) -> dict:
     if not isinstance(value, dict):
         raise ValueError('Draw the place on the map')
     if 'rect' in value:
+        if not isinstance(value['rect'], (list, tuple)) or len(value['rect']) != 4:
+            raise ValueError('Draw the place on the map')
         x, y, w, h = (num(v) for v in value['rect'])
         if w <= 0 or h <= 0:
             raise ValueError('Draw the place on the map')
         return {'rect': [x, y, w, h]}
     pts = value.get('poly')
     if isinstance(pts, list) and 3 <= len(pts) <= 300:
+        # A point that is not a pair failed with an IndexError, which the API turned into a 500.
+        if not all(isinstance(p, (list, tuple)) and len(p) == 2 for p in pts):
+            raise ValueError('Draw the place on the map')
         return {'poly': [[num(p[0]), num(p[1])] for p in pts]}
     raise ValueError('Draw the place on the map')
 
@@ -442,8 +451,19 @@ def _place_row(conn, place_id: str):
     return row
 
 
+def _removed(person: Person, conn, place_id: str) -> None:
+    """If this was a place someone took off a map they can see, say so; otherwise it is simply not found."""
+    gone = conn.execute('SELECT r.*, m.lab_id FROM removed_places r JOIN maps m ON m.id = r.map_id WHERE r.id = ?',
+                        (place_id,)).fetchone()
+    if gone is not None and can_see(person, gone['lab_id']):
+        by = f" by {gone['removed_by']}" if gone['removed_by'] else ''
+        raise Removed(f"“{gone['name']}” was taken off the map on {gone['removed_at'][:10]}{by}")
+
+
 def get_place(person: Person, place_id: str) -> dict:
     with db.connect() as conn:
+        if conn.execute('SELECT 1 FROM places WHERE id = ?', (place_id,)).fetchone() is None:
+            _removed(person, conn, place_id)
         row = _place_row(conn, place_id)
         try:
             map_row = _seen(person, conn, row['map_id'])
@@ -480,6 +500,8 @@ def delete_place(person: Person, place_id: str) -> None:
         old = _place_row(conn, place_id)
         _removable(person, conn, old['map_id'], old['created_by'], 'A place')
         _hide_inside_of(conn, [place_id])
+        conn.execute('INSERT OR REPLACE INTO removed_places (id, map_id, name, removed_by) VALUES (?, ?, ?, ?)',
+                     (place_id, old['map_id'], old['name'], person.username))
         conn.execute('DELETE FROM places WHERE id = ?', (place_id,))
 
 

@@ -175,10 +175,22 @@ function moved(shape, dx, dy) {
 
 /* --- what is shown ------------------------------------------------------------------- */
 
+/**
+ * Text as the search compares it: one kind of minus, no degree sign, no accents, no spaces, any case.
+ * A freezer is often named "\u221280 \u00b0C freezer 1", with a minus sign and a degree sign a keyboard does not
+ * readily give: typed "-80" it was found only when its kind's label happened to say "-80", and
+ * "4C" or "-80 C" found nothing. The same as Stocks' search, which "Stocks kept here" asks.
+ */
+const DASHES = /[\u2212\u2010\u2011\u2012\u2013\u2014\u2015\ufe63\uff0d]/g;
+function fold(text) {
+  return String(text || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(DASHES, '-')
+    .replace(/[\u00b0\u00ba]/g, '').replace(/\s+/g, '').toLowerCase();
+}
+
 function matches(place) {
-  const q = state.query.trim().toLowerCase();
+  const q = fold(state.query);
   if (!q) return true;
-  return [place.name, place.room, kindName(place.kind), place.notes, place.match].some((t) => (t || '').toLowerCase().includes(q));
+  return [place.name, place.room, kindName(place.kind), place.notes, place.match].some((t) => fold(t).includes(q));
 }
 
 function shown(place) { return !state.hidden.has(place.kind); }
@@ -554,18 +566,20 @@ async function fillBooking(box, place) {
 
 const STOCK_KINDS = { glycerol: 'Glycerol stock', primer: 'Primer', chemical: 'Chemical', antibody: 'Antibody', material: 'Plant material' };
 
-async function fillStocks(box, place) {
-  put(box, el('h3', {}, 'Stocks kept here'), el('div', { class: 'busy-note' }, el('span', { class: 'spinner' }), 'Looking in Stocks…'));
+/**
+ * The stocks kept at a place, as the panel shows them: those whose place is this one, and older ones
+ * that only say where they are in words. Removing the place counts the same way, so what it says
+ * goes with the place is what the panel had shown in it.
+ * Resolves {records, how}, records null when Stocks has nothing here; rejects when Stocks does not answer.
+ */
+async function stocksAt(place) {
   let records = null;
   let how = '';
   try {
     // Stocks that name this place (Stocks' place picker).
     records = (await call(`${MAP.stocks}/api/places/${encodeURIComponent(place.id)}`)).records;
   } catch (err) {
-    if (err.status !== 404) {
-      put(box, el('h3', {}, 'Stocks kept here'), el('p', { class: 'muted' }, `Stocks did not answer: ${err.message}`));
-      return;
-    }
+    if (err.status !== 404) throw err;
   }
   // Older stock records only say where they are in words: those words, as a lab admin gave them.
   const words = (place.match || '').split(/[,;\n]/).map((w) => w.trim()).filter(Boolean);
@@ -581,6 +595,19 @@ async function fillStocks(box, place) {
     }
     if (extra.length) how = `Including records whose location mentions ${words.map((w) => `“${w}”`).join(' or ')}.`;
     records = (records || []).concat(extra);
+  }
+  return { records, how };
+}
+
+async function fillStocks(box, place) {
+  put(box, el('h3', {}, 'Stocks kept here'), el('div', { class: 'busy-note' }, el('span', { class: 'spinner' }), 'Looking in Stocks…'));
+  let records;
+  let how;
+  try {
+    ({ records, how } = await stocksAt(place));
+  } catch (err) {
+    put(box, el('h3', {}, 'Stocks kept here'), el('p', { class: 'muted' }, `Stocks did not answer: ${err.message}`));
+    return;
   }
   const parts = [el('h3', {}, 'Stocks kept here')];
   if (!records || !records.length) {
@@ -689,13 +716,29 @@ function confirmDialog(title, text, yes, danger = true) {
       el('div', { class: 'foot' },
         el('button', { type: 'button', class: 'tt-btn', onclick: () => done(false) }, 'Cancel'),
         el('button', { type: 'submit', class: `tt-btn ${danger ? 'danger' : 'primary'}` }, yes))));
-    d.onclose = () => resolve(false);
+    // A close event fires after the code that closed the dialog has finished. "Delete map" closes the
+    // settings dialog and then asks here, in the same <dialog>: that dialog's own close event arrived
+    // once this was on screen, answered "no" for whoever was about to click, and the map was never
+    // deleted -- the button on screen then did nothing. A close while this is open is not its own.
+    d.onclose = () => { if (!d.open) resolve(false); };
     d.showModal();
   });
 }
 
 async function removePlace(place) {
-  if (!await confirmDialog('Remove this place?', `“${place.name}” comes off the map. Stocks that named it keep their records, without a place.`, 'Remove')) return;
+  // What goes with it, counted, rather than the same words for an empty shelf and a full freezer.
+  // Counted as the place's own panel counts them (stocksAt): those that name this place, and those
+  // whose location only mentions it. Counting the first alone said "no stocks" of a freezer whose
+  // panel listed four.
+  let kept = null;
+  if (place.storage) {
+    try { const { records } = await stocksAt(place); kept = records ? records.length : 0; } catch { /* Stocks not here */ }
+  }
+  const stocks = kept === null ? 'Stocks that named it keep their records, without a place.'
+    : kept === 0 ? 'No stocks of yours are recorded in it.'
+      : `${kept} ${kept === 1 ? 'stock is' : 'stocks are'} recorded in it: ${kept === 1 ? 'it keeps its record' : 'they keep their records'}, but the map will no longer show where ${kept === 1 ? 'it is' : 'they are'}.`;
+  const inside = place.inside_map_id ? ' Its map of the inside, and what is marked on that, goes with it.' : '';
+  if (!await confirmDialog('Remove this place?', `“${place.name}” comes off the map. ${stocks}${inside}`, 'Remove')) return;
   try {
     await api(`/places/${place.id}`, 'DELETE');
     toast('Removed');

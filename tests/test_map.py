@@ -322,3 +322,69 @@ def test_anyone_in_the_lab_draws_but_only_its_maker_or_a_lab_admin_removes(clien
     # And a lab admin clears up anyone's.
     assert client.as_user('ann').delete(f"/api/places/{place['id']}").status_code == 200
     assert client.as_user('ann').delete(f'/api/maps/{map_id}').status_code == 200
+
+
+def test_a_link_to_a_place_taken_off_the_map_says_so(client, plan_pdf):
+    """
+    A place's row went when it was removed, so following a stock's link to it could only say it was
+    "not on a map you can see" -- as for another lab's. It now says it was taken off the map, and
+    when and by whom; to its own lab only, since to anyone else it was never theirs to see.
+    """
+    _, freezer = _a_freezer(client, plan_pdf)
+    assert client.as_user('ann').delete(f"/api/places/{freezer['id']}").status_code == 200
+
+    res = client.as_user('bob').get(f"/api/places/{freezer['id']}")         # same lab
+    assert res.status_code == 410, res.json
+    assert 'taken off the map' in res.json['error'] and '-80 freezer 1' in res.json['error'] and 'ann' in res.json['error']
+    other = client.as_user('cat').get(f"/api/places/{freezer['id']}")        # another lab
+    assert other.status_code == 404 and 'taken off' not in other.json['error']
+    # Never there at all: still just not found.
+    assert client.as_user('bob').get('/api/places/nosuchplace00').status_code == 404
+
+
+def test_a_malformed_outline_is_refused_not_a_server_error(client, plan_pdf):
+    """A point that is not a pair failed with an IndexError, which reached the browser as a 500."""
+    map_id = upload(client.as_user('ann'), plan_pdf).json['map']['id']
+    for shape in ({'poly': [[], [], []]}, {'poly': [[0.1], [0.2], [0.3]]}, {'poly': [1, 2, 3]},
+                  {'rect': [0.1, 0.1]}, {'rect': 'wide'}):
+        res = client.as_user('ann').post(f'/api/maps/{map_id}/places', json={'name': 'x', 'kind': 'fridge', 'shape': shape})
+        assert res.status_code == 400, (shape, res.status_code)
+
+
+def test_the_maps_search_folds_minus_and_degree_signs_as_stocks_does():
+    """Typed "-80" or "4C", a place named "−80 °C …" or a kind labelled "4 °C" was not found."""
+    from pathlib import Path
+    js = Path('app/static/js/map.js').read_text(encoding='utf-8')
+    start = js.index('function matches(place)')
+    body = js[start:js.index('\n}', start)]
+    assert 'fold(state.query)' in body and 'fold(t).includes(q)' in body
+    fold = js[js.index('function fold(text)'):start]
+    # 'u00b0' is the escape for the degree sign as the source writes it (\u00b0), without its backslash.
+    for part in ('DASHES', "normalize('NFKD')", 'u00b0', "replace(/\\s+/g, '')", 'toLowerCase'):
+        assert part in fold, part
+
+
+def test_deleting_a_map_waits_for_its_answer():
+    """
+    "Delete map" closes the settings dialog, then asks in the same <dialog>. The settings dialog's own
+    close event arrived once the question was on screen and answered "no" for whoever was about to
+    click, so the map was never deleted and the button on screen did nothing. A close while the
+    question is open is not its own.
+    """
+    from pathlib import Path
+    js = Path('app/static/js/map.js').read_text(encoding='utf-8')
+    ask = js[js.index('function confirmDialog('):]
+    ask = ask[:ask.index('\n}\n')]
+    assert 'd.onclose = () => { if (!d.open) resolve(false); };' in ask
+    assert 'd.onclose = () => resolve(false);' not in ask
+
+
+def test_removing_a_place_counts_its_stocks_as_its_panel_does():
+    """It counted only stocks naming the place by id, and said "no stocks" of a freezer whose panel listed four."""
+    from pathlib import Path
+    js = Path('app/static/js/map.js').read_text(encoding='utf-8')
+    remove = js[js.index('async function removePlace('):]
+    remove = remove[:remove.index('\n}\n')]
+    assert 'await stocksAt(place)' in remove
+    panel = js[js.index('async function fillStocks('):]
+    assert 'await stocksAt(place)' in panel[:panel.index('\n}\n')]

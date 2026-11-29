@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.4.1] - 2026-11-29
+
+### Fixed
+- **Deleting a map works.** "Delete map" closes the settings and asks in the same dialog; the settings'
+  own close arrived once the question was on screen and answered "no" for you, so the map was never
+  deleted and the button on screen did nothing. A close while the question is open is no longer taken
+  for its answer.
+- **The search finds a place however its minus and degree signs are typed.** "4C" or "4 C" found no
+  fridge labelled "4 °C", and "-80" found the freezer named "−80 °C freezer 1" only because its kind's
+  label happened to say "-80". The search now treats every minus sign alike and ignores degree signs,
+  spaces, accents and capitals, as Lab Stocks' search does.
+- **A link to a place taken off the map says so**, and when and by whom, to the lab whose map it was.
+  The place's row went when it was removed, so a stock's link to it could only say it was "not on a map
+  you can see", as of another lab's.
+- **Removing a place says what goes with it**: how many stocks are recorded there, counted as its panel
+  counts them, and that its map of the inside goes too. It said the same words of an empty shelf and a
+  full freezer.
+- A place's outline with a point that is not a pair is refused with a message, not a server error.
+
 ## [0.4.0] - 2026-11-21
 
 ### Changed
