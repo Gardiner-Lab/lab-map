@@ -11,7 +11,7 @@ import os
 
 from flask import Flask, abort, redirect, render_template, request, send_file
 
-APP_VERSION = '0.4.1'
+APP_VERSION = '0.5.0'
 
 # The tabs this tool adds to the suite's dashboard (see the suite's pages/dashboard.html).
 MANIFEST = {

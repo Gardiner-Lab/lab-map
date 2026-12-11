@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-11
 ### Changed
 - **An administrator has no extra rights on the Lab Map.** The suite's administrators manage accounts and
   access on the suite's dashboard; here they are like anyone else. They no longer see every lab's maps
