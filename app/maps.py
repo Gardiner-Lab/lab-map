@@ -1,10 +1,13 @@
 """
 Each lab's maps and the places on them.
 
-A map belongs to one lab: its members see it, its lab admins (and the suite's
-administrators) upload the drawing and mark the places. A place is a fridge,
-freezer, cabinet or piece of equipment: an outline on the drawing, a name, and
-what it links to: Booking's equipment by id, and Stocks, whose records name the place.
+A map belongs to one lab: its members see it, upload the drawing and mark the
+places; its lab admins may also clear up what others added. The suite's
+administrators have no more say over a lab's maps than anyone else.
+
+A place is a fridge, freezer, cabinet or piece of equipment: an outline on the
+drawing, a name, and what it links to: Booking's equipment by id, and Stocks,
+whose records name the place.
 """
 
 import json
@@ -60,7 +63,7 @@ def _lab_names() -> dict:
 
 
 def can_see(person: Person, lab_id: str) -> bool:
-    return person.is_admin or lab_id in person.lab_ids
+    return lab_id in person.lab_ids
 
 
 def can_edit(person: Person, lab_id: str) -> bool:
@@ -68,15 +71,15 @@ def can_edit(person: Person, lab_id: str) -> bool:
     Anyone in the lab draws its maps: the people who know where things are kept are the ones at the
     bench, not only the lab admins, and a map nobody may correct goes stale.
     """
-    return person.is_admin or lab_id in person.lab_ids
+    return lab_id in person.lab_ids
 
 
 def can_remove(person: Person, lab_id: str, created_by: Optional[str]) -> bool:
     """
     Taking something away is not the same as correcting it: whoever made it may undo their own work,
-    and a lab admin (or an administrator) may clear up anyone's.
+    and a lab admin of the lab may clear up anyone's.
     """
-    return (person.is_admin or lab_id in person.admin_lab_ids
+    return (lab_id in person.admin_lab_ids
             or bool(created_by) and created_by == person.username)
 
 
@@ -102,7 +105,7 @@ def _editable(person: Person, conn, map_id: str):
 
 
 def _removable(person: Person, conn, map_id: str, created_by: Optional[str], what: str):
-    """Whoever made it, a lab admin, or an administrator."""
+    """Whoever made it, or a lab admin of the map's lab."""
     row = _seen(person, conn, map_id)
     if not can_remove(person, row['lab_id'], created_by):
         raise Forbidden(f"{what} can be taken away by whoever added it, or by the lab's lab admins")

@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- **An administrator has no extra rights on the Lab Map.** The suite's administrators manage accounts and
+  access on the suite's dashboard; here they are like anyone else. They no longer see every lab's maps
+  and places, nor upload, draw on, change or remove them, unless they are in that lab. In a lab they
+  belong to they have what their role there gives them: anyone in the lab draws its maps, and its lab
+  admins may also remove what others added, as before. The page no longer marks an administrator as
+  "admin".
+
 ## [0.4.1] - 2026-11-29
 
 ### Fixed

@@ -19,7 +19,8 @@ A Trellis Tools module: each lab's floor plans, with its fridges, freezers, cabi
 
 Maps belong to one lab. Everyone in the lab sees them and draws on them: the people who know where things are
 kept are the ones at the bench. Taking something away is narrower — a map or a place goes only at the hand of
-whoever added it, one of the lab's lab admins, or an administrator.
+whoever added it or one of the lab's lab admins. The suite's administrators have no extra rights here: they
+manage accounts and access in the suite's portal, and on the map have what their role gives them in their own labs.
 Stocks and bookings are fetched by the browser from those tools' own APIs, so their rules on who sees what hold.
 
 ## Running it

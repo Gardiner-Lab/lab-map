@@ -15,12 +15,15 @@ def _make(path, sql):
 
 @pytest.fixture()
 def app(tmp_path, monkeypatch):
-    """The app, with a directory and suite of two labs: lab 1 (ann lab admin, bob member), lab 2 (cat lab admin)."""
+    """
+    The app, with a directory and suite of two labs: lab 1 (ann lab admin, bob member), lab 2 (cat lab
+    admin, and chief, an administrator, a member); root is an administrator in no lab.
+    """
     moclo = tmp_path / 'moclo.db'
     suite = tmp_path / 'suite.db'
     _make(moclo, """
         CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT UNIQUE, is_admin INTEGER DEFAULT 0);
-        INSERT INTO users VALUES ('1', 'ann', 0), ('2', 'bob', 0), ('3', 'cat', 0), ('4', 'root', 1);""")
+        INSERT INTO users VALUES ('1', 'ann', 0), ('2', 'bob', 0), ('3', 'cat', 0), ('4', 'root', 1), ('5', 'chief', 1);""")
     _make(suite, """
         CREATE TABLE labs (id INTEGER PRIMARY KEY, name TEXT, chair_group_id INTEGER);
         CREATE TABLE chair_groups (id INTEGER PRIMARY KEY, name TEXT);
@@ -29,7 +32,8 @@ def app(tmp_path, monkeypatch):
         CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
         INSERT INTO labs VALUES (1, 'Plant Lab', NULL), (2, 'Other Lab', NULL);
         INSERT INTO lab_members VALUES ('ann', 1, 'lab_lead', 1, '2026-01-01'), ('bob', 1, 'member', 0, '2026-01-01'),
-                                       ('cat', 2, 'lab_lead', 1, '2026-01-01');""")
+                                       ('cat', 2, 'lab_lead', 1, '2026-01-01'),
+                                       ('chief', 2, 'member', 0, '2026-01-02');""")
     monkeypatch.setenv('MOCLO_DATABASE_PATH', str(moclo))
     monkeypatch.setenv('SUITE_DATABASE_PATH', str(suite))
     monkeypatch.setenv('MAP_DATABASE_PATH', str(tmp_path / 'map' / 'map.db'))

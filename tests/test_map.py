@@ -38,7 +38,7 @@ def test_rubbish_is_refused(client):
 def test_the_labs_own_people_add_maps(client, plan_pdf):
     assert upload(client.as_user('bob'), plan_pdf).status_code == 201, 'a member, not a lab admin'
     assert upload(client.as_user('cat'), plan_pdf, lab='1').status_code == 403, 'another lab'
-    assert upload(client.as_user('root'), plan_pdf, lab='1').status_code == 201
+    assert upload(client.as_user('root'), plan_pdf, lab='1').status_code == 403, 'an administrator in no lab'
 
 
 def test_maps_are_the_labs_own(client, plan_pdf):
@@ -388,3 +388,60 @@ def test_removing_a_place_counts_its_stocks_as_its_panel_does():
     assert 'await stocksAt(place)' in remove
     panel = js[js.index('async function fillStocks('):]
     assert 'await stocksAt(place)' in panel[:panel.index('\n}\n')]
+
+
+
+def _make_lab_admin(username, lab_id):
+    import os
+    import sqlite3
+    conn = sqlite3.connect(os.environ['SUITE_DATABASE_PATH'])
+    conn.execute("INSERT INTO lab_members VALUES (?, ?, 'lab_lead', 1, '2026-01-03')", (username, lab_id))
+    conn.commit()
+    conn.close()
+
+
+def test_an_administrator_has_no_say_over_another_labs_maps(client, plan_pdf):
+    """The suite's administrators manage accounts; a lab's maps are its own people's."""
+    as_ = client.as_user                                # one client: who it is, is set before each request
+    map_id = upload(as_('ann'), plan_pdf).json['map']['id']
+    place = as_('ann').post(f'/api/maps/{map_id}/places', json={
+        'name': 'Fridge', 'kind': 'fridge', 'shape': {'rect': [.1, .1, .1, .1]}}).json['place']
+    for who in ('root', 'chief'):                       # in no lab; a member of lab 2
+        me = as_(who).get('/api/me').json
+        assert me['person']['role'] == 'member' and 'is_admin' not in me['person']
+        assert me['admin_labs'] == [] and all(lab['id'] != '1' for lab in me['my_labs'])
+        assert as_(who).get('/api/maps').json['maps'] == []
+        assert as_(who).get(f'/api/maps/{map_id}').status_code == 404
+        assert as_(who).get(f'/plans/{map_id}.png').status_code == 404
+        assert as_(who).get(f"/api/places/{place['id']}").status_code == 404
+        assert place['id'] not in [p['id'] for p in as_(who).get('/api/places').json['places']]
+        assert upload(as_(who), plan_pdf, lab='1').status_code == 403
+        assert as_(who).put(f'/api/maps/{map_id}', json={'name': 'Mine'}).status_code == 404
+        assert as_(who).post(f'/api/maps/{map_id}/places', json={
+            'name': 'X', 'kind': 'fridge', 'shape': {'rect': [.2, .2, .1, .1]}}).status_code == 404
+        assert as_(who).put(f"/api/places/{place['id']}", json={'name': 'Mine'}).status_code == 404
+        assert as_(who).delete(f"/api/places/{place['id']}").status_code == 404
+        assert as_(who).delete(f'/api/maps/{map_id}').status_code == 404
+    assert [m['id'] for m in as_('ann').get('/api/maps').json['maps']] == [map_id]
+    # In the lab they belong to, an administrator has what a member has: draws, but removes only their own.
+    theirs = upload(as_('cat'), plan_pdf, lab='2').json['map']['id']
+    m = as_('chief').get(f'/api/maps/{theirs}').json['map']
+    assert m['can_edit'] and not m['can_remove']
+    assert as_('chief').put(f'/api/maps/{theirs}', json={'name': 'Floor 3 (east)'}).status_code == 200
+    assert as_('chief').delete(f'/api/maps/{theirs}').status_code == 403
+    # The lab's lab admins still clear up anyone's.
+    assert as_('ann').delete(f"/api/places/{place['id']}").status_code == 200
+    assert as_('ann').delete(f'/api/maps/{map_id}').status_code == 200
+
+
+def test_an_administrator_who_is_a_lab_admin_runs_that_lab_only(client, plan_pdf):
+    _make_lab_admin('root', 1)
+    as_ = client.as_user
+    assert as_('root').get('/api/me').json['person']['role'] == 'lab_admin'
+    bobs = upload(as_('bob'), plan_pdf).json['map']['id']
+    assert as_('root').get(f'/api/maps/{bobs}').json['map']['can_remove']
+    cats = upload(as_('cat'), plan_pdf, lab='2').json['map']['id']
+    assert as_('root').get(f'/api/maps/{cats}').status_code == 404
+    assert as_('root').delete(f'/api/maps/{cats}').status_code == 404
+    assert upload(as_('root'), plan_pdf, lab='2').status_code == 403
+    assert as_('root').delete(f'/api/maps/{bobs}').status_code == 200
