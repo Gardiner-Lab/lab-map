@@ -313,7 +313,7 @@ function drawToolbar() {
   const n = (state.map.suggestions || []).length;
   add(bar,
     tool('select', 'Select', 'Choose a place; drag it or its corners'),
-    tool('rect', '▭ Draw a box', 'Drag out a box round the thing'),
+    tool('rect', [glyph('rect'), ' Draw a box'], 'Drag out a box round the thing'),
     tool('poly', '⬠ Draw an outline', 'Click each corner; click the first again, or double-click, to finish'),
     n ? el('button', { class: 'tt-btn', onclick: suggestionsDialog }, glyph('tip'), ` ${n} suggested`) : null,
     el('span', { class: 'hint' }, {
@@ -477,7 +477,7 @@ function deselect() {
 function panelHead(title, kind) {
   return el('div', {},
     el('h2', {}, el('span', { class: 'badge', style: `--c:${colour(kind)}` }, kindName(kind)),
-      el('button', { class: 'close', title: 'Close', onclick: deselect }, '×')),
+      el('button', { class: 'close', title: 'Close', onclick: deselect }, glyph('close'))),
     el('h2', {}, title));
 }
 
@@ -682,7 +682,7 @@ async function editPlace(place, shape) {
   };
   put(panel, el('form', { class: 'form', onsubmit: save },
     el('h2', {}, place ? 'Change this place' : 'New place',
-      el('button', { type: 'button', class: 'close', title: 'Close', onclick: () => (place ? select(place) : cancelDraft()) }, '×')),
+      el('button', { type: 'button', class: 'close', title: 'Close', onclick: () => (place ? select(place) : cancelDraft()) }, glyph('close'))),
     el('label', { class: 'field' }, el('span', {}, 'Name'), f.name),
     el('label', { class: 'field' }, el('span', {}, 'What it is'), f.kind),
     el('label', { class: 'field' }, el('span', {}, 'Room'), f.room, el('datalist', { id: 'rooms' }, rooms.map((r) => el('option', { value: r })))),
