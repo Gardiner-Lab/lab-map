@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+
+## [0.6.0] - 2026-12-12
 ### Changed
 - **The suite's icons in place of typed symbols.** Draw a box, closing a panel and adding a map show Trellis
   Tools' own drawn icons rather than ▭, × and ＋, and the help page shows the same ones. The › between a place's
